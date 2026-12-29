@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b0b33">
+<title>FLIP THE RULE — اقلب القاعدة</title>
+<meta name="description" content="لعبة موبايل فيها 60 تحدي، كل تحدي 10 ثواني، تحدي يومي جديد كل يوم، ووضع مالوش نهاية.">
+<link rel="prefetch" href="./game6.html">
+<style>
+  html,body{margin:0;height:100%;background:#1b0b33;color:#f2ecff;font-family:Tahoma,Arial,sans-serif}
+  body{display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
+  main{max-width:340px}
+  .cube{font-size:56px;line-height:1;animation:float 1.8s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  h1{font-size:26px;letter-spacing:1px;margin:14px 0 4px}
+  .sub{color:#b39ae8;margin:0 0 22px;font-size:14px}
+  .msg{margin:0 0 18px;font-size:15px;min-height:22px}
+  .bar{height:4px;width:100%;background:#2a1650;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;width:40%;background:#7b3ff2;border-radius:4px;animation:slide 1.2s ease-in-out infinite}
+  @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+  .go{display:none;margin-top:20px;background:#7b3ff2;color:#fff;text-decoration:none;padding:12px 22px;border-radius:12px;font-size:15px;font-weight:bold}
+  .go.show{display:inline-block}
+  .hint{color:#8f7ec0;font-size:12px;margin-top:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <div class="cube">🎲</div>
+  <h1>FLIP THE RULE</h1>
+  <p class="sub">اقلب القاعدة</p>
+  <p class="msg" id="msg">بنجهز اللعبة…</p>
+  <div class="bar" id="bar"><i></i></div>
+  <a class="go" id="go" href="./game6.html">افتح اللعبة</a>
+  <p class="hint" id="hint"></p>
+</main>
+<script>
+(function () {
+  var q = location.search || '';
+  var h = location.hash || '';
+  var url = './game6.html' + q + h;
+  var go = document.getElementById('go');
+  var msg = document.getElementById('msg');
+  var hint = document.getElementById('hint');
+  var bar = document.getElementById('bar');
+  go.setAttribute('href', url);
+
+  if (!navigator.onLine) {
+    msg.textContent = 'النت واقف عندك دلوقتي.';
+    hint.textContent = 'وصّل النت واضغط «افتح اللعبة». أول مرة بس هي اللي محتاجة نت، وبعد كده تقدر تلعب من غير نت.';
+    go.classList.add('show');
+    bar.style.display = 'none';
+    return;
+  }
+
+  /* Go straight to the game. This page is only a doorway. */
+  location.replace(url);
+
+  /* If we are still here, say so plainly and give a way in. */
+  setTimeout(function () {
+    msg.textContent = 'اللعبة جاهزة، بس التحويل اتأخر.';
+    hint.textContent = 'اضغط «افتح اللعبة». لو مش فتحت، اضغط تحديث الصفحة.';
+    go.classList.add('show');
+    bar.style.display = 'none';
+  }, 2500);
+})();
+</script>
+</body>
+</html>
