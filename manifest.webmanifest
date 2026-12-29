@@ -1,0 +1,18 @@
+{
+  "name": "اقلب القاعدة — FLIP THE RULE",
+  "short_name": "اقلب القاعدة",
+  "description": "لعبة فيها 60 تحدي، كل تحدي 10 ثواني، تحدي يومي جديد كل يوم، ووضع مالوش نهاية.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b0b33",
+  "theme_color": "#1b0b33",
+  "icons": [
+    { "src": "./icon2-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon2-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon2-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
