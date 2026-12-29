@@ -1592,6 +1592,15 @@ if ('serviceWorker' in navigator) {
     '.ftrMsg .txt{display:block;white-space:pre-wrap;word-break:break-word}',
     '.ftrMsg .meta{display:block;font-size:10px;color:#8f7ec0;margin-top:3px}',
     '.ftrMsg .del{background:#5a1f1f;border:0;color:#ffd9d9;border-radius:8px;font-size:11px;padding:2px 7px;margin-top:4px;cursor:pointer}',
+    '.ftrMsg .acts{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}',
+    '.ftrMsg .acts button{background:transparent;border:1px solid #4a3a72;color:#b9a9e6;border-radius:8px;font-size:11px;padding:2px 7px;cursor:pointer}',
+    '.ftrMsg .acts button:hover{border-color:#7b3ff2;color:#fff}',
+    '.ftrMsg .ask{background:#2a1650;border:1px solid #6a4bc0;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:11px;color:#d9ccff;display:flex;gap:6px;align-items:center;flex-wrap:wrap}',
+    '.ftrMsg .ask button{background:#7b3ff2;border:0;color:#fff;border-radius:8px;font-size:11px;padding:3px 8px;cursor:pointer}',
+    '.ftrMsg .ask button.no{background:transparent;border:1px solid #4a3a72;color:#b9a9e6}',
+    '#ftrChatBlocked{padding:6px 12px;display:none;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px;color:#b39ae8;border-bottom:1px solid #3b2a63}',
+    '#ftrChatBlocked.on{display:flex}',
+    '#ftrChatBlocked button{background:transparent;border:1px solid #4a3a72;color:#d9ccff;border-radius:8px;font-size:11px;padding:2px 7px;cursor:pointer}',
     '.ftrMsg.sys{background:transparent;border:1px dashed #6a4bc0;color:#ffd479;align-self:center;text-align:center;font-size:12px;max-width:100%;padding:6px 10px}',
     '.ftrMsg.sys .who{display:none}',
     '.ftrMsg.sys .meta{color:#9a86c8}',
@@ -1636,6 +1645,9 @@ if ('serviceWorker' in navigator) {
   head.appendChild(adminToggle);
   head.appendChild(closeBtn);
 
+  var blockedBar = mk('div');
+  blockedBar.id = 'ftrChatBlocked';
+
   var list = mk('div');
   list.id = 'ftrChatList';
   var note = mk('div', '');
@@ -1671,6 +1683,7 @@ if ('serviceWorker' in navigator) {
   form.appendChild(sendBtn);
 
   panel.appendChild(head);
+  panel.appendChild(blockedBar);
   panel.appendChild(list);
   panel.appendChild(note);
   panel.appendChild(adminRow);
@@ -1682,19 +1695,123 @@ if ('serviceWorker' in navigator) {
     if (!panel.parentNode) document.body.appendChild(panel);
     try { adminKey = window.sessionStorage.getItem(ADMIN_KEY) || ''; } catch (e) {}
     if (adminKey) adminRow.classList.add('on');
+    drawBlockedBar();
   }
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount);
 
   /* ---- rendering ---- */
+  /* ---- بلّغ وحجب ---- */
+  var BLOCK_KEY = 'ftr.chat.blocked';
+  function blockedList() {
+    try {
+      var v = JSON.parse(window.localStorage.getItem(BLOCK_KEY) || '[]');
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string' && x; }) : [];
+    } catch (e) { return []; }
+  }
+  function saveBlocked(arr) {
+    try { window.localStorage.setItem(BLOCK_KEY, JSON.stringify(arr)); } catch (e) {}
+  }
+  function sameName(a, b) {
+    return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  }
+  function isBlocked(name) {
+    var arr = blockedList();
+    for (var k = 0; k < arr.length; k++) { if (sameName(arr[k], name)) return true; }
+    return false;
+  }
+  function drawBlockedBar() {
+    var arr = blockedList();
+    blockedBar.textContent = '';
+    if (!arr.length) { blockedBar.classList.remove('on'); return; }
+    blockedBar.appendChild(mk('span', null, 'محجوب عندك: '));
+    arr.forEach(function (nm) {
+      var b = mk('button', null, nm + ' ✕');
+      b.type = 'button';
+      b.title = 'إلغاء الحجب';
+      b.addEventListener('click', function () {
+        saveBlocked(blockedList().filter(function (x) { return !sameName(x, nm); }));
+        drawBlockedBar();
+        reloadList();
+      });
+      blockedBar.appendChild(b);
+    });
+    blockedBar.classList.add('on');
+  }
+  function reloadList() {
+    lastId = 0;
+    list.textContent = '';
+    loaded = false;
+    load();
+  }
+  function blockPlayer(name) {
+    if (!name || sameName(name, storedName())) return;
+    var arr = blockedList();
+    var has = arr.some(function (x) { return sameName(x, name); });
+    if (!has) { arr.push(name); saveBlocked(arr); }
+    drawBlockedBar();
+    reloadList();
+    say('الرسايل من «' + name + '» بقت مخفية عندك. تقدر ترجّعها من فوق.');
+  }
+  function reportMail(m) {
+    var when_ = '';
+    try { when_ = new Date(m.t).toLocaleString('ar-EG'); } catch (e) { when_ = String(m.t); }
+    var body = 'بلاغ عن رسالة في «عكس اللي شوفته»\n\n'
+      + 'اسم اللاعب: ' + (m.n || '') + '\n'
+      + 'وقت الرسالة: ' + when_ + '\n'
+      + 'نص الرسالة: ' + (m.m || '') + '\n\n'
+      + 'اللعبة: https://fliptherule.github.io/';
+    var url = 'mailto:Moshaspiret@gmail.com'
+      + '?subject=' + encodeURIComponent('بلاغ عن رسالة مسيئة في «عكس اللي شوفته»')
+      + '&body=' + encodeURIComponent(body);
+    try { window.location.href = url; } catch (e) {}
+    say('تم. البلاغ بيتبعت على إيميل اللعبة وهنراجع الرسالة.');
+  }
+  function askReport(m, box) {
+    var old = box.querySelector('.ask');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var ask = mk('div', 'ask');
+    ask.appendChild(mk('span', null, 'تبلّغ عن الرسالة دي؟'));
+    var yes = mk('button', null, 'أيوه، بلّغ');
+    yes.type = 'button';
+    yes.addEventListener('click', function () {
+      if (ask.parentNode) ask.parentNode.removeChild(ask);
+      reportMail(m);
+    });
+    var no = mk('button', 'no', 'لأ');
+    no.type = 'button';
+    no.addEventListener('click', function () {
+      if (ask.parentNode) ask.parentNode.removeChild(ask);
+    });
+    ask.appendChild(yes);
+    ask.appendChild(no);
+    box.appendChild(ask);
+  }
+
   function addMessage(m) {
-    var box = mk('div', 'ftrMsg' + (m.sys ? ' sys' : '') + (!m.sys && m.n === storedName() ? ' mine' : ''));
+    if (!m.sys && isBlocked(m.n)) return;
+    var mine = !m.sys && sameName(m.n, storedName());
+    var box = mk('div', 'ftrMsg' + (m.sys ? ' sys' : '') + (mine ? ' mine' : ''));
     var who = mk('span', 'who', m.n);
     var txt = mk('span', 'txt', m.m);
     var meta = mk('span', 'meta', when(m.t));
     box.appendChild(who);
     box.appendChild(txt);
     box.appendChild(meta);
+    if (!m.sys) {
+      var acts = mk('div', 'acts');
+      var rep = mk('button', 'rep', 'بلّغ');
+      rep.type = 'button';
+      rep.addEventListener('click', function () { askReport(m, box); });
+      acts.appendChild(rep);
+      if (!mine) {
+        var blk = mk('button', 'blk', 'احجب ' + (m.n || 'اللاعب'));
+        blk.type = 'button';
+        blk.addEventListener('click', function () { blockPlayer(m.n); });
+        acts.appendChild(blk);
+      }
+      box.appendChild(acts);
+    }
     if (adminKey) {
       var del = mk('button', 'del', 'مسح');
       del.type = 'button';
