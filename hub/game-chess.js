@@ -31,8 +31,8 @@ PlayBox.register({
 
     /* ---------- pieces ---------- */
     function pieceSVG(t, color) {
-      var fill = color === 'w' ? '#FFF8E7' : '#241640';
-      var stroke = color === 'w' ? '#2A1D42' : '#B9AEE0';
+      var fill = color === 'w' ? '#FFFFFF' : '#120C24';
+      var stroke = color === 'w' ? '#1A1230' : '#F2EEFF';
       var d = {
         p: '<circle cx="22.5" cy="13.5" r="6"/><path d="M14.5 34c0-6.5 3.4-9.5 8-12.5 4.6 3 8 6 8 12.5z"/><rect x="11" y="33.5" width="23" height="5" rx="2.5"/>',
         r: '<path d="M11 11h5v4h4v-4h5v4h4v-4h5v11l-4 4v9l4 4v4H11v-4l4-4v-9l-4-4z"/>',
@@ -41,7 +41,7 @@ PlayBox.register({
         q: '<path d="M9 15l4.5 13h18L36 15l-6 5.5L26 11l-3.5 9.5L19 11l-4 9.5z"/><rect x="11.5" y="29.5" width="22" height="4.5" rx="2.2"/><rect x="9.5" y="35" width="26" height="4.5" rx="2.2"/>',
         k: '<path d="M20 6h5v4h4v5h-4v3.5h-5V15h-4V10h4z"/><path d="M22.5 20c5.2 0 9.5 5.4 9.5 11.6 0 2.3-1.2 3.6-3.2 3.6H16.2c-2 0-3.2-1.3-3.2-3.6C13 25.4 17.3 20 22.5 20z"/><rect x="11.5" y="35.5" width="22" height="4.5" rx="2.2"/>'
       }[t];
-      return '<svg viewBox="0 0 45 45" aria-hidden="true"><g fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.6" stroke-linejoin="round">' + d + '</g></svg>';
+      return '<svg viewBox="0 0 45 45" aria-hidden="true"><g fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.5" stroke-linejoin="round">' + d + '</g></svg>';
     }
 
     /* ---------- engine ---------- */
