@@ -134,7 +134,7 @@ PlayBox.register({
       setTimeout(function () {
         idx++;
         if (idx >= ROUNDS) {
-          api.end(correct, { label: 'إجابات صح', note: 'من ' + ROUNDS + ' إيموجي.' });
+          api.end(correct, { win: correct >= Math.ceil(ROUNDS * 0.6), label: 'إجابات صح', note: 'من ' + ROUNDS + ' إيموجي.' });
         } else {
           show();
         }
