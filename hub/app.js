@@ -407,6 +407,7 @@
   var SERVER_URL = '';   // هيتحدد لما نختار الباك إند المجاني
   var serverState = { ok: false, checked: false, err: '' };
 
+  var flashMsg = null;
   function socialSave() { save(); }
   function codeOf(x) { return String(x || '').trim().toUpperCase(); }
   function friendByCode(c) {
@@ -419,7 +420,9 @@
   function addFriendByCode(raw) {
     var c = codeOf(raw);
     if (!c) return { ok: false, msg: 'اكتب كود اللاعب الأول' };
-    if (c === codeOf(state.player.id)) return { ok: false, msg: 'ده كودك إنت — ابعت كود صاحبك' };
+    var mine = [codeOf(state.player.id)];
+    if (state.player.guestId) mine.push(codeOf(state.player.guestId));
+    if (mine.indexOf(c) >= 0) return { ok: false, msg: 'ده كودك إنت — ابعت كود صاحبك' };
     if (!validCode(c)) return { ok: false, msg: 'الكود شكله غلط. بيبقى حروف وأرقام من غير مسافات' };
     if (friendByCode(c)) return { ok: false, msg: 'الكود ده عندك في الأصدقاء بالفعل' };
     if (isBlocked(c)) return { ok: false, msg: 'الكود ده محظور عندك — افتحه من قايمة المحظورين الأول' };
@@ -488,9 +491,10 @@
     html += '<div class="srvnote">الأصدقاء محتاجين سيرفر عشان الطلبات توصل بين جهازين. لحد ما نفعّله، كل اللي بتعمله هنا بيتحفظ على جهازك ومش بيوصل لحد تاني.</div>';
 
     html += '<div class="sec"><h2>ضيف صاحبك بالكود</h2></div>' +
+      (function () { var fm0 = flashMsg; flashMsg = null; return '<div class="fmsg ' + (fm0 ? (fm0.ok ? 'good' : 'bad') : '') + '" id="fMsg"' + (fm0 ? '' : ' hidden') + '>' + (fm0 ? fm0.t : '') + '</div>'; })() +
       '<div class="addrow"><input id="fCode" placeholder="اكتب كود اللاعب" maxlength="24" autocapitalize="characters" />' +
       '<button id="fAdd">إضافة</button></div>' +
-      '<div class="fmsg" id="fMsg" hidden></div>';
+      '';
 
     if (soc.in.length) {
       html += '<div class="sec"><h2>طلبات جاية</h2><span class="cnt">' + soc.in.length + '</span></div>';
@@ -552,15 +556,12 @@
     var inp = document.getElementById('fCode');
     var msg = document.getElementById('fMsg');
     function showMsg(t, ok) {
-      if (!msg) return;
-      msg.hidden = false;
-      msg.textContent = t;
-      msg.className = 'fmsg ' + (ok ? 'good' : 'bad');
+      flashMsg = { t: t, ok: ok };
+      render('friends');
     }
     if (add && inp) add.addEventListener('click', function () {
       var r = addFriendByCode(inp.value);
       showMsg(r.msg, r.ok);
-      if (r.ok) { inp.value = ''; setTimeout(function () { render('friends'); }, 600); }
     });
     if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && add) add.click(); });
     var chk = document.getElementById('srvCheck');
