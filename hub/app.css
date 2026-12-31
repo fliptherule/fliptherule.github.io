@@ -353,4 +353,25 @@ h1,h2,h3,h4,p{margin:0}
 .chpromorow button{width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line-2);display:grid;place-items:center}
 .chpromorow svg{width:36px;height:36px}
 
+/* ---- home quick play + continue + games list ---- */
+.quickrow{margin:0 0 12px}
+.qp{width:100%;border:0;border-radius:16px;padding:14px;font:inherit;font-size:15px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,#9B6BFF,#5B2BD6);box-shadow:0 10px 24px rgba(123,63,242,.35);display:flex;align-items:center;justify-content:center;gap:8px}
+.cont{display:flex;align-items:center;gap:12px;background:var(--surface-solid);border:1px solid var(--line);border-radius:16px;padding:11px;margin-bottom:12px}
+.cont .gic{width:52px;height:52px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto}
+.cont .gic svg{width:30px;height:30px}
+.cont .ginfo{flex:1;min-width:0;text-align:right}
+.cont .ginfo b{display:block;font-size:14px}
+.cont .ginfo span{display:block;font-size:11.5px;color:var(--muted-2);margin-top:2px}
+.cont button{border:0;border-radius:11px;padding:9px 14px;font:inherit;font-size:12.5px;font-weight:700;background:var(--accent);color:#221838}
+.glist{display:flex;flex-direction:column;gap:10px}
+.gcard{display:flex;align-items:center;gap:12px;background:var(--surface-solid);border:1px solid var(--line);border-radius:16px;padding:10px}
+.gcard .gic{width:58px;height:58px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto}
+.gcard .gic svg{width:34px;height:34px}
+.gcard .ginfo{flex:1;min-width:0;text-align:right}
+.gcard .ginfo b{display:block;font-size:14px}
+.gcard .ginfo span{display:block;font-size:11.5px;color:var(--muted-2);margin-top:2px;line-height:1.4}
+.gcard .ginfo .gbest{color:var(--accent);font-weight:700}
+.gcard .gplay{flex:0 0 auto;border:0;border-radius:11px;padding:9px 12px;font:inherit;font-size:12px;font-weight:800;background:var(--accent);color:#221838}
+
 [hidden]{display:none!important}
