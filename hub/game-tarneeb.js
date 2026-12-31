@@ -302,6 +302,7 @@ PlayBox.register({
       render();
       setTimeout(function () {
         api.end(S.pts[0], {
+          win: win,
           heading: win ? 'مبروك، كسبت الماتش!' : 'خسرت الماتش',
           label: 'نقاط فريقك',
           note: 'النتيجة ' + S.pts[0] + ' – ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
