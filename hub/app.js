@@ -1,0 +1,580 @@
+/* ================= PlayBox core ================= */
+(function () {
+  'use strict';
+
+  var GAMES = [];
+  var BY_ID = {};
+  var SKEY = 'playbox.v1';
+  var LB_KEY = 'playbox.lb.v1';
+  var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
+  var XP_PER_LEVEL = 700;
+
+  var CUBE_ART =
+    '<svg viewBox="0 0 160 100" aria-hidden="true">' +
+    '<rect width="160" height="100" fill="url(#fgbg)"/>' +
+    '<defs><linearGradient id="fgbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#4620A8"/></linearGradient></defs>' +
+    '<circle cx="126" cy="18" r="30" fill="#fff" opacity=".10"/>' +
+    '<ellipse cx="80" cy="88" rx="18" ry="3.6" fill="rgba(0,0,0,.28)"/>' +
+    '<polygon points="62,38 74,26 100,26 88,38" fill="#C9B6FF"/>' +
+    '<polygon points="88,38 100,26 100,60 88,72" fill="#5B2BD6"/>' +
+    '<rect x="62" y="38" width="26" height="34" rx="6" fill="#B9A6FF"/>' +
+    '<circle cx="71" cy="55" r="2.6" fill="#2A1B6B"/><circle cx="79" cy="55" r="2.6" fill="#2A1B6B"/>' +
+    '<path d="M70 62 q5 4 10 0" stroke="#2A1B6B" stroke-width="2" fill="none" stroke-linecap="round"/>' +
+    '</svg>';
+
+  var FLIP = {
+    id: 'flip', title: 'FLIP THE RULE', line: 'عكس اللي شوفته',
+    unit: 'نقطة', external: '../game6.html', art: CUBE_ART, live: true, icon: '🎮'
+  };
+
+  var META = {
+    flip: { tone: 't-violet', cat: 'سرعة' },
+    g2048: { tone: 't-amber', cat: 'ألغاز' },
+    ttt: { tone: 't-blue', cat: 'ذكاء' },
+    snake: { tone: 't-green', cat: 'سرعة' },
+    memory: { tone: 't-pink', cat: 'ذكاء' },
+    reaction: { tone: 't-cyan', cat: 'سرعة' },
+    tap: { tone: 't-indigo', cat: 'سرعة' },
+    quiz: { tone: 't-red', cat: 'ألغاز' },
+    emoji: { tone: 't-blue', cat: 'ألغاز' }
+  };
+
+  /* ---------------- storage ---------------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  function load() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+    if (!s || typeof s !== 'object') s = {};
+    s.bests = s.bests || {};
+    s.plays = s.plays || {};
+    s.total = s.total || 0;
+    s.coins = s.coins || 0;
+    s.xp = s.xp || 0;
+    s.recent = s.recent || [];
+    s.day = s.day || { d: todayKey(), n: 0, claimed: false };
+    if (s.day.d !== todayKey()) s.day = { d: todayKey(), n: 0, claimed: false };
+    return s;
+  }
+  function save() { try { localStorage.setItem(SKEY, JSON.stringify(state)); } catch (e) {} }
+  var state = load();
+
+  function level() { return Math.floor(state.xp / XP_PER_LEVEL) + 1; }
+  function xpInLevel() { return state.xp % XP_PER_LEVEL; }
+
+  function bestOf(id) {
+    var b = state.bests[id];
+    return b && typeof b.v === 'number' ? b.v : null;
+  }
+  function recordBest(id, score, lowerIsBetter) {
+    var b = bestOf(id);
+    var better = b === null || (lowerIsBetter ? score < b : score > b);
+    if (better) { state.bests[id] = { v: score, at: Date.now() }; save(); }
+    return better;
+  }
+  function addPlay(id) {
+    state.plays[id] = (state.plays[id] || 0) + 1;
+    state.total += 1;
+    state.recent = [id].concat(state.recent.filter(function (x) { return x !== id; })).slice(0, 6);
+    state.day.n += 1;
+    if (state.day.n >= 3 && !state.day.claimed) {
+      state.day.claimed = true;
+      state.coins += 50;
+      toast('خلصت تحدي اليوم · +50 عملة ★');
+    }
+    save();
+    paintHeader();
+  }
+
+  /* ---------------- format ---------------- */
+  function fmt(score, g) {
+    if (score === null || score === undefined) return '—';
+    var unit = (g && g.unit) || 'نقطة';
+    if (unit === 'ms') return Math.round(score) + ' مللي';
+    if (unit === 'ثانية') return (Math.round(score * 10) / 10) + ' ث';
+    if (unit === 'حركة') return score + ' حركة';
+    return String(Math.round(score)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  /* ---------------- toast ---------------- */
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.firstElementChild.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 2400);
+  }
+
+  /* ---------------- header ---------------- */
+  function paintHeader() {
+    var c = document.getElementById('coinCount');
+    var lv = document.getElementById('lvText');
+    var fill = document.getElementById('xpFill');
+    if (c) c.textContent = String(state.coins);
+    if (lv) lv.textContent = 'Lv.' + level();
+    if (fill) fill.style.width = Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%';
+  }
+
+
+  var ICONS = {
+    flip: '<svg viewBox="0 0 32 32" fill="none"><path d="M9 10h14a5 5 0 0 1 5 5v2a4.5 4.5 0 0 1-8.2 2.8L18.5 18h-5l-1.3 1.8A4.5 4.5 0 0 1 4 17v-2a5 5 0 0 1 5-5z" fill="#fff" opacity=".95"/><rect x="8" y="13.4" width="2.4" height="6" rx="1.2" fill="#5B2BD6"/><rect x="6.2" y="15.2" width="6" height="2.4" rx="1.2" fill="#5B2BD6"/><circle cx="23" cy="15" r="1.7" fill="#F5A623"/><circle cx="26" cy="17.6" r="1.7" fill="#F5A623"/></svg>',
+    g2048: '<svg viewBox="0 0 32 32" fill="none"><rect x="4" y="4" width="11" height="11" rx="3" fill="#fff" opacity=".95"/><rect x="17" y="4" width="11" height="11" rx="3" fill="#fff" opacity=".55"/><rect x="4" y="17" width="11" height="11" rx="3" fill="#fff" opacity=".55"/><rect x="17" y="17" width="11" height="11" rx="3" fill="#3B2500" opacity=".35"/></svg>',
+    ttt: '<svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M11 7l8 8M19 7l-8 8"/><circle cx="21" cy="22" r="5"/><path d="M6 21h6M6 26h6" opacity=".45"/></svg>',
+    snake: '<svg viewBox="0 0 32 32" fill="none"><rect x="5" y="20" width="6" height="6" rx="2" fill="#fff"/><rect x="10" y="20" width="6" height="6" rx="2" fill="#fff" opacity=".85"/><rect x="15" y="15" width="6" height="6" rx="2" fill="#fff" opacity=".7"/><rect x="20" y="10" width="6" height="6" rx="2" fill="#fff" opacity=".55"/><circle cx="23" cy="13" r="1" fill="#22C55E"/><circle cx="7" cy="23" r="1" fill="#22C55E"/></svg>',
+    memory: '<svg viewBox="0 0 32 32" fill="none"><rect x="6" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".55"/><rect x="17" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".95"/><path d="M21.5 14v4M19.5 16h4" stroke="#B0246C" stroke-width="2" stroke-linecap="round"/></svg>',
+    reaction: '<svg viewBox="0 0 32 32" fill="none"><path d="M18 5L10 18h5l-2 9 9-14h-5l1-8z" fill="#fff"/></svg>',
+    tap: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="9" stroke="#fff" stroke-width="2.4"/><circle cx="16" cy="16" r="3.4" fill="#fff"/><path d="M16 3v4M16 25v4M3 16h4M25 16h4" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    quiz: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" stroke="#fff" stroke-width="2.4" opacity=".5"/><path d="M13 12.5a3.2 3.2 0 1 1 4.6 3c-.9.6-1.6 1.2-1.6 2.3v.7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="22" r="1.6" fill="#fff"/></svg>',
+    emoji: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" fill="#fff" opacity=".95"/><circle cx="12.5" cy="13.5" r="1.8" fill="#1B1147"/><circle cx="19.5" cy="13.5" r="1.8" fill="#1B1147"/><path d="M11.5 19.5q4.5 4 9 0" stroke="#1B1147" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
+    trophy: '<svg viewBox="0 0 48 48" fill="none"><path d="M16 8h16v9a8 8 0 0 1-16 0z" fill="#F5A623"/><path d="M16 10h-4a5 5 0 0 0 5 5M32 10h4a5 5 0 0 1-5 5" stroke="#F5A623" stroke-width="2.6" stroke-linecap="round"/><path d="M24 25v6M18 36h12M20 31h8l1 5H19z" stroke="#F5A623" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
+  /* ---------------- games list ---------------- */
+  function allGames() { return [FLIP].concat(GAMES); }
+  function meta(g) { return META[g.id] || { tone: 't-violet', cat: 'ألغاز' }; }
+
+  function tile(g) {
+    var m = meta(g);
+    var b = bestOf(g.id);
+    return '<button class="tile ' + m.tone + '" data-play="' + g.id + '">' +
+      (b !== null ? '<span class="best">' + fmt(b, g) + '</span>' : '') +
+      '<div class="ic">' + (ICONS[g.id] || ICONS.flip) + '</div>' +
+      '<span class="nm">' + g.title + '</span></button>';
+  }
+
+  /* ---------------- screens ---------------- */
+  var view = document.getElementById('view');
+
+  function screenHome() {
+    var n = Math.min(3, state.day.n);
+    var html =
+      '<div class="daily">' +
+        '<div class="k">تحدي اليومي</div>' +
+        '<h3>أكمل ٣ ألعاب النهاردة وخد ٥٠ عملة</h3>' +
+        '<p>' + (state.day.claimed ? 'خلصت التحدي ✓ استنى بكرة' : 'خلصت ' + n + ' من ٣') + '</p>' +
+        '<button class="go" data-play="' + (state.recent[0] || 'g2048') + '">' + (state.day.claimed ? 'العب كمان' : 'ابدأ الآن') + ' ›</button>' +
+      '</div>' +
+      '<div class="sec"><h2>الألعاب الأكثر شعبية</h2><button data-tab-btn="games">الكل</button></div>' +
+      '<div class="tiles">' + tile(BY_ID['g2048'] || FLIP) + tile(BY_ID['ttt'] || FLIP) + tile(BY_ID['snake'] || FLIP) + '</div>';
+
+    if (state.recent.length) {
+      html += '<div class="sec"><h2>تابع اللعب</h2></div><div class="rowlist">';
+      state.recent.slice(0, 5).forEach(function (id) {
+        var g = id === 'flip' ? FLIP : BY_ID[id];
+        if (!g) return;
+        var m = meta(g);
+        html += '<button class="rowcard" data-play="' + g.id + '">' +
+          '<span class="ic ' + m.tone + '">' + (ICONS[g.id] || ICONS.flip) + '</span>' +
+          '<span><b>' + g.title + '</b><span>' + (bestOf(g.id) !== null ? 'أفضل: ' + fmt(bestOf(g.id), g) : 'لسه ما لعبتش') + '</span></span>' +
+          '</button>';
+      });
+      html += '</div>';
+    }
+
+    html += '<div class="sec"><h2>إحصائياتك</h2></div>' +
+      '<div class="kpis">' +
+        '<div class="kpi"><b>' + state.total + '</b><small>مرة لعبت</small></div>' +
+        '<div class="kpi"><b>' + state.coins + '</b><small>عملة</small></div>' +
+        '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>لعبة ليها رقم</small></div>' +
+      '</div>';
+    return html;
+  }
+
+  var searchTerm = '';
+  var catFilter = 'الكل';
+
+  function screenGames() {
+    var cats = ['الكل', 'ألغاز', 'ذكاء', 'سرعة'];
+    var html = '<h1 class="screen-title">مكتبة الألعاب</h1>' +
+      '<div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
+      '<input id="gameSearch" type="search" placeholder="ابحث عن لعبة…" value="' + searchTerm + '" /></div>' +
+      '<div class="chips">';
+    cats.forEach(function (c) {
+      html += '<button class="chip' + (c === catFilter ? ' on' : '') + '" data-cat="' + c + '">' + c + '</button>';
+    });
+    html += '</div><div class="tiles" id="tilesGrid">';
+    allGames().forEach(function (g) {
+      if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return;
+      if (searchTerm && g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) < 0) return;
+      html += tile(g);
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function screenFriends() {
+    return '<h1 class="screen-title">لعب جماعي</h1>' +
+      '<p class="screen-sub" style="color:var(--muted);font-size:13px;margin:0 2px 16px;line-height:1.7">اللعب مع الأصدقاء محتاج حساب وسيرفر، وجاي في التحديث الجاي. الألعاب الفردية شغالة عادي من غير حساب.</p>' +
+      '<div class="chips" style="margin-bottom:14px"><button class="chip on">مع الأصدقاء</button><button class="chip" data-soon="مباراة سريعة جاية في التحديث الجاي">مباراة سريعة</button></div>' +
+      '<div class="lobbycard"><h3>إنشاء غرفة خاصة</h3><p>شارك كود الغرفة مع صحابك ويلعبوا معاك نفس اللعبة.</p>' +
+        '<button class="btn sm" style="margin-top:12px" data-soon="الغرف محتاجة سيرفر — جاي في التحديث الجاي">إنشاء غرفة</button></div>' +
+      '<div class="lobbycard"><h3>البحث عن مباراة</h3><p>دوس ابدأ وهنجهزلك مباراة مع لاعب تاني في نفس مستواك.</p>' +
+        '<button class="btn sm accent" style="margin-top:12px" data-soon="المباريات الجماعية جاية في التحديث الجاي">ابدأ البحث</button></div>' +
+      '<div class="lobbycard"><h3>الأصدقاء</h3><p>لسه مفيش أصدقاء. الحساب والأصدقاء هيتفتحوا في التحديث الجاي.</p></div>';
+  }
+
+  var lbTab = 'global';
+  function screenBoard() {
+    return '<h1 class="screen-title">قائمة المتصدرين</h1>' +
+      '<div class="lbtabs">' +
+        '<button class="' + (lbTab === 'global' ? 'on' : '') + '" data-lb="global">عالمي</button>' +
+        '<button class="' + (lbTab === 'weekly' ? 'on' : '') + '" data-lb="weekly">أسبوعي</button>' +
+        '<button class="' + (lbTab === 'friends' ? 'on' : '') + '" data-lb="friends">أصدقاء</button>' +
+      '</div>' +
+      '<div id="lbWrap"><div class="empty">بيتم تحميل الترتيب…</div></div>' +
+      '<div class="sec"><h2>نتايجك</h2><span style="font-size:11.5px;color:var(--muted-2)">على جهازك</span></div>' +
+      '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>';
+  }
+
+  function bestsList() {
+    var html = '', any = false;
+    allGames().forEach(function (g) {
+      var b = bestOf(g.id);
+      if (b === null) return;
+      any = true;
+      html += '<div class="bestrow"><div class="ic">' + (ICONS[g.id] || ICONS.flip) + '</div>' +
+        '<div class="nm">' + g.title + '</div><div class="v">' + fmt(b, g) + '</div></div>';
+    });
+    return any ? html : '<div class="empty">لسه مفيش نتايج. العب أول لعبة وهتظهر هنا.</div>';
+  }
+
+  function screenProfile() {
+    var badges = [
+      { on: state.total >= 1, icon: '▶', t: 'أول لعبة' },
+      { on: state.total >= 10, icon: '١٠', t: '١٠ ألعاب' },
+      { on: Object.keys(state.bests).length >= 3, icon: '★', t: '٣ أرقام' },
+      { on: state.day.claimed, icon: '✓', t: 'تحدي اليوم' },
+      { on: state.coins >= 100, icon: '◉', t: '١٠٠ عملة' }
+    ];
+    var html = '<h1 class="screen-title">البروفايل</h1>' +
+      '<div class="pcard">' +
+        '<div class="row"><div class="avatar">P</div>' +
+          '<div class="meta"><b>لاعب PlayBox</b><span>ضيف · بياناتك على جهازك بس</span></div></div>' +
+        '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
+        '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' / ' + XP_PER_LEVEL + ' XP</span></div>' +
+        '<div class="kpis">' +
+          '<div class="kpi"><b>' + state.total + '</b><small>ماتشات</small></div>' +
+          '<div class="kpi"><b>' + state.coins + '</b><small>عملات</small></div>' +
+          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب</small></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sec"><h2>إنجازاتي</h2></div>' +
+      '<div class="badges">';
+    badges.forEach(function (b) {
+      html += '<div class="badge' + (b.on ? ' on' : '') + '"><div class="b">' + b.icon + '</div><span>' + b.t + '</span></div>';
+    });
+    html += '</div><div class="sec"><h2>أفضل نتايجك</h2></div>' +
+      '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>' +
+      '<button class="btn ghost" style="margin-top:6px" data-soon="الحساب جاي في التحديث الجاي">تسجيل الدخول</button>';
+    return html;
+  }
+
+  var SCREENS = { home: screenHome, games: screenGames, friends: screenFriends, board: screenBoard, profile: screenProfile };
+
+  function render(tab) {
+    view.innerHTML = SCREENS[tab]();
+    if (tab === 'board') paintBoard();
+    if (tab === 'games') {
+      var inp = document.getElementById('gameSearch');
+      if (inp) {
+        inp.addEventListener('input', function () {
+          searchTerm = inp.value;
+          var grid = document.getElementById('tilesGrid');
+          if (!grid) return;
+          grid.innerHTML = allGames().filter(function (g) {
+            if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return false;
+            return g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) >= 0;
+          }).map(tile).join('') || '<div class="empty" style="grid-column:1/-1">مفيش لعبة بالاسم ده</div>';
+        });
+      }
+    }
+  }
+
+  function setTab(tab) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tab') === tab);
+    });
+  }
+
+  /* ---------------- leaderboard ---------------- */
+  function lbCache() {
+    try { return JSON.parse(localStorage.getItem(LB_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function paintBoard() {
+    var wrap = document.getElementById('lbWrap');
+    if (!wrap) return;
+    if (lbTab === 'friends') {
+      wrap.innerHTML = '<div class="empty">ترتيب الأصدقاء محتاج حساب — جاي في التحديث الجاي.<br>الترتيب العالمي شغال دلوقتي.</div>';
+      return;
+    }
+    var cached = lbCache();
+    if (cached && cached.rows) { drawRows(wrap, cached.rows, true); }
+    fetch(LB_URL, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var raw = (data && (data.rows || data.board || data)) || [];
+        if (!Array.isArray(raw)) raw = [];
+        var rows = raw.map(function (r) {
+          if (Array.isArray(r)) return { n: r[1] || '', s: Number(r[2] || 0) };
+          return { n: r.n || r.name || '', s: Number(r.s || r.score || 0) };
+        }).filter(function (r) { return r.s > 0; }).sort(function (a, b) { return b.s - a.s; });
+        if (!rows.length) { if (!cached) drawRows(wrap, null, false); return; }
+        try { localStorage.setItem(LB_KEY, JSON.stringify({ rows: rows.slice(0, 30), at: Date.now() })); } catch (e) {}
+        drawRows(wrap, rows, false);
+      })
+      .catch(function () { if (!cached) drawRows(wrap, null, true); });
+  }
+  function initials(name) {
+    var n = (name || 'لاعب').trim();
+    return n.slice(0, 1);
+  }
+  function drawRows(wrap, rows, offline) {
+    if (!rows || !rows.length) {
+      wrap.innerHTML = '<div class="empty">الترتيب مش متاح دلوقتي. جرّب تاني وانت متصل.</div>';
+      return;
+    }
+    var top = rows.slice(0, 3);
+    var rest = rows.slice(3, 10);
+    var html = '<div class="podium">';
+    var order = [{ i: 1, cls: 'second' }, { i: 0, cls: 'first' }, { i: 2, cls: 'third' }];
+    order.forEach(function (o) {
+      var r = top[o.i];
+      if (!r) return;
+      html += '<div class="pod ' + o.cls + '"><div class="av">' + initials(r.n) + '</div>' +
+        '<div class="nm">' + (r.n || 'لاعب') + '</div><div class="sc">' + fmt(r.s, { unit: 'نقطة' }) + '</div>' +
+        '<div class="base">' + (o.i + 1) + '</div></div>';
+    });
+    html += '</div>';
+    rest.forEach(function (r, i) {
+      html += '<div class="lbrow"><div class="pos">' + (i + 4) + '</div>' +
+        '<div class="av2">' + initials(r.n) + '</div>' +
+        '<div class="nm">' + (r.n || 'لاعب') + '</div>' +
+        '<div class="sc">' + fmt(r.s, { unit: 'نقطة' }) + '</div></div>';
+    });
+    if (offline) html += '<div class="empty" style="padding:8px">من غير نت · آخر ترتيب محفوظ</div>';
+    wrap.innerHTML = html;
+  }
+
+  /* ---------------- player ---------------- */
+  var playerEl = document.getElementById('player');
+  var pBody = document.getElementById('pBody');
+  var pEnd = document.getElementById('pEnd');
+  var pTitle = document.getElementById('pTitle');
+  var pBest = document.getElementById('pBest');
+  var currentGame = null, currentObj = null, frameEl = null;
+
+  function gameById(id) { return id === 'flip' ? FLIP : (BY_ID[id] || null); }
+
+  function clearStage() {
+    Array.prototype.slice.call(pBody.children).forEach(function (n) { if (n !== pEnd) n.remove(); });
+    pEnd.hidden = true;
+    pEnd.innerHTML = '';
+  }
+
+  function openGame(id) {
+    var g = gameById(id);
+    if (!g) return;
+    currentGame = g;
+    currentObj = BY_ID[id] || null;
+    pTitle.textContent = g.title;
+    pBest.textContent = 'أفضل: ' + fmt(bestOf(id), g);
+    playerEl.hidden = false;
+    document.body.style.overflow = 'hidden';
+    if (location.hash !== '#/play/' + id) history.pushState({ play: id }, '', '#/play/' + id);
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
+    clearStage();
+
+    if (g.external) {
+      var lw = document.createElement('div');
+      lw.className = 'pload';
+      lw.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;background:#1B1147;z-index:2';
+      lw.innerHTML = '<span class="spin"></span>';
+      pBody.insertBefore(lw, pEnd);
+      frameEl = document.createElement('iframe');
+      frameEl.setAttribute('title', g.title);
+      frameEl.setAttribute('allow', 'fullscreen; autoplay; vibration; clipboard-write');
+      frameEl.src = g.external;
+      pBody.insertBefore(frameEl, pEnd);
+      var t = setTimeout(function () {
+        if (!navigator.onLine) {
+          lw.innerHTML = '<div class="offline"><b>محتاج نت أول مرة</b><p>اللعبة بتتحمل مرة واحدة بس، وبعد كده تشتغل من غير نت.</p><button class="btn sm" id="retryGame">جرّب تاني</button></div>';
+          var rb = document.getElementById('retryGame');
+          if (rb) rb.addEventListener('click', function () { lw.innerHTML = '<span class="spin"></span>'; frameEl.src = frameEl.src; });
+        }
+      }, 9000);
+      frameEl.addEventListener('load', function () { clearTimeout(t); lw.remove(); });
+    } else {
+      var wrap = document.createElement('div');
+      wrap.className = 'gwrap';
+      pBody.insertBefore(wrap, pEnd);
+      addPlay(id);
+      var api = {
+        end: function (score, opts) { finish(score, opts || {}); },
+        best: function () { return bestOf(id); },
+        vibrate: function (ms) { if (navigator.vibrate) { try { navigator.vibrate(ms || 10); } catch (e) {} } },
+        toast: toast,
+        exit: closeGame,
+        replay: reopen
+      };
+      try { currentObj.mount(wrap, api); }
+      catch (err) { wrap.innerHTML = '<div class="empty">حصلت مشكلة في تحميل اللعبة.</div>'; }
+    }
+  }
+
+  function reopen() { var id = currentGame && currentGame.id; cleanup(); openGame(id); }
+
+  function finish(score, opts) {
+    if (!currentGame) return;
+    var g = currentGame;
+    var isRecord = recordBest(g.id, score, !!g.lowerIsBetter);
+    var coins = 5 + (isRecord ? 10 : 0);
+    var xp = 10 + (isRecord ? 15 : 0);
+    state.coins += coins;
+    state.xp += xp;
+    save();
+    paintHeader();
+    pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
+    pEnd.innerHTML =
+      '<div class="cup">' + ICONS.trophy + '</div>' +
+      '<div class="h">' + (isRecord ? 'مبروك!' : 'خلصت!') + '</div>' +
+      '<div class="lbl">' + (opts.label || 'نتيجتك') + '</div>' +
+      '<div class="big">' + fmt(score, g) + ((g.unit || 'نقطة') === 'نقطة' ? '<small>نقطة</small>' : '') + '</div>' +
+      (isRecord ? '<div class="newrec">★ رقم قياسي جديد</div>' : '<div class="lbl" style="margin-top:8px">أفضل نتيجة: ' + fmt(bestOf(g.id), g) + '</div>') +
+      '<div class="rewards"><span class="rw c">★ +' + coins + ' عملة</span><span class="rw x">⚡ +' + xp + ' XP</span></div>' +
+      (opts.note ? '<div class="note">' + opts.note + '</div>' : '') +
+      '<div class="acts">' +
+        '<button class="btn accent" id="endReplay">العب مرة أخرى</button>' +
+        '<button class="btn ghost" id="endGames">العودة للرئيسية</button>' +
+      '</div>';
+    pEnd.hidden = false;
+    var rb = document.getElementById('endReplay');
+    if (rb) rb.addEventListener('click', function () { pEnd.hidden = true; reopen(); });
+    var gb = document.getElementById('endGames');
+    if (gb) gb.addEventListener('click', function () { closeGame(); goTab('home'); });
+  }
+
+  function cleanup() {
+    if (currentObj && currentObj.unmount) { try { currentObj.unmount(); } catch (e) {} }
+    if (frameEl) { try { frameEl.src = 'about:blank'; } catch (e) {} frameEl = null; }
+    clearStage();
+  }
+
+  function closeGame() {
+    if (location.hash.indexOf('#/play/') === 0 && history.state && history.state.play) history.back();
+    else { closeGameSilent(); goTab(currentTab); }
+  }
+  function closeGameSilent() {
+    cleanup();
+    currentGame = null; currentObj = null;
+    playerEl.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  /* ---------------- router ---------------- */
+  var currentTab = 'home';
+  function route() {
+    if (document.getElementById('app').hidden) return;
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    if (h.indexOf('play/') === 0) {
+      var id = h.slice(5);
+      if (!currentGame || currentGame.id !== id) { closeGameSilent(); openGame(id); }
+      return;
+    }
+    if (currentGame) closeGameSilent();
+    if (!h || ['home', 'games', 'friends', 'board', 'profile'].indexOf(h) < 0) h = 'home';
+    currentTab = h;
+    setTab(h);
+    render(h);
+  }
+  function goTab(tab) {
+    if (history.replaceState) history.replaceState(null, '', '#/' + tab);
+    route();
+  }
+
+  /* ---------------- events ---------------- */
+  document.addEventListener('click', function (e) {
+    var soon = e.target.closest('[data-soon]');
+    if (soon) { toast(soon.getAttribute('data-soon')); return; }
+    var play = e.target.closest('[data-play]');
+    if (play) { openGame(play.getAttribute('data-play')); return; }
+    var tb = e.target.closest('[data-tab-btn]');
+    if (tb) { goTab(tb.getAttribute('data-tab-btn')); return; }
+    var cat = e.target.closest('[data-cat]');
+    if (cat) { catFilter = cat.getAttribute('data-cat'); render('games'); return; }
+    var lbt = e.target.closest('[data-lb]');
+    if (lbt) { lbTab = lbt.getAttribute('data-lb'); render('board'); return; }
+    var tab = e.target.closest('.tab');
+    if (tab) { goTab(tab.getAttribute('data-tab')); return; }
+  });
+  document.getElementById('pBack').addEventListener('click', closeGame);
+  window.addEventListener('popstate', function () { if (currentGame) closeGameSilent(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && currentGame) closeGame();
+  });
+
+  /* ---------------- boot flow ---------------- */
+  var splash = document.getElementById('splash');
+  var onboard = document.getElementById('onboard');
+  var welcome = document.getElementById('welcome');
+  var app = document.getElementById('app');
+
+  function startApp() {
+    welcome.hidden = true;
+    onboard.hidden = true;
+    splash.hidden = true;
+    app.hidden = false;
+    paintHeader();
+    route();
+  }
+  function afterOnboard() {
+    onboard.hidden = true;
+    welcome.hidden = false;
+  }
+  document.getElementById('onbNext').addEventListener('click', afterOnboard);
+  document.getElementById('onbSkip').addEventListener('click', afterOnboard);
+  document.getElementById('guestBtn').addEventListener('click', function () {
+    lsSet('pb.seen', '1');
+    startApp();
+  });
+
+  setTimeout(function () {
+    if (lsGet('pb.seen')) { startApp(); }
+    else { splash.hidden = true; onboard.hidden = false; }
+  }, 1200);
+
+  /* ---------------- sw + prefetch ---------------- */
+  function prefetchGame() {
+    var c = navigator.connection;
+    if (c && (c.saveData || /(^|-)2g/.test(c.effectiveType || ''))) return;
+    fetch('../game6.html', { cache: 'force-cache' }).catch(function () {});
+  }
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js')
+        .then(function () { return navigator.serviceWorker.ready; })
+        .then(function () { setTimeout(prefetchGame, 1200); })
+        .catch(function () { prefetchGame(); });
+    });
+  } else {
+    setTimeout(prefetchGame, 3000);
+  }
+
+  /* ---------------- register API ---------------- */
+  window.PlayBox = {
+    register: function (g) {
+      if (!g || !g.id || BY_ID[g.id]) return;
+      BY_ID[g.id] = g;
+      GAMES.push(g);
+    },
+    fmt: fmt,
+    toast: toast
+  };
+})();

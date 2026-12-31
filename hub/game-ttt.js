@@ -1,0 +1,194 @@
+/* Tic-tac-toe vs computer, 3 levels, 3 rounds */
+PlayBox.register({
+  id: 'ttt',
+  title: 'إكس-أو',
+  line: '٣ جولات ضد الكمبيوتر · ٣ مستويات',
+  unit: 'نقطة',
+  icon: '⭕',
+  art: '<svg viewBox="0 0 160 100" aria-hidden="true">' +
+    '<rect width="160" height="100" fill="#1E1636"/>' +
+    '<g stroke="#3A2A5E" stroke-width="2"><path d="M72 16v68M96 16v68M46 44h76M46 60h76"/></g>' +
+    '<path d="M52 26l14 14M66 26L52 40" stroke="#7357E8" stroke-width="4" stroke-linecap="round"/>' +
+    '<circle cx="110" cy="33" r="8" stroke="#FFB547" stroke-width="4" fill="none"/>' +
+    '<path d="M52 52l14 14M66 52L52 66" stroke="#7357E8" stroke-width="4" stroke-linecap="round"/>' +
+    '<circle cx="84" cy="70" r="8" stroke="#29D6B0" stroke-width="4" fill="none"/>' +
+    '</svg>',
+
+  mount: function (root, api) {
+    var level = 'mid';
+    var round = 1, wins = 0, draws = 0, losses = 0;
+    var b, locked, over, roundOver;
+
+    root.innerHTML =
+      '<div class="levels">' +
+        '<button class="lvl" data-lvl="easy">سهل</button>' +
+        '<button class="lvl on" data-lvl="mid">متوسط</button>' +
+        '<button class="lvl" data-lvl="hard">صعب</button>' +
+      '</div>' +
+      '<div class="ghud">' +
+        '<div class="stat hi"><small>الجولة</small><b id="tttRound">1 / 3</b></div>' +
+        '<div class="stat"><small>كسبت</small><b id="tttWins">0</b></div>' +
+        '<div class="stat"><small>تعادل</small><b id="tttDraws">0</b></div>' +
+        '<div class="stat"><small>خسرت</small><b id="tttLoss">0</b></div>' +
+      '</div>' +
+      '<div class="garea">' +
+        '<div class="ttt" id="ttt"></div>' +
+        '<p class="gnote" id="tttMsg">إنت X · ابدأ بالضغط على أي مربع</p>' +
+      '</div>';
+
+    var grid = root.querySelector('#ttt');
+    var msg = root.querySelector('#tttMsg');
+    var cells = [];
+    for (var i = 0; i < 9; i++) {
+      var c = document.createElement('button');
+      c.className = 'cellttt';
+      c.setAttribute('data-i', i);
+      grid.appendChild(c);
+      cells.push(c);
+    }
+
+    function setMsg(t) { msg.textContent = t; }
+    function newRound() {
+      b = ['', '', '', '', '', '', '', '', ''];
+      locked = false; over = false; roundOver = false;
+      cells.forEach(function (c) { c.textContent = ''; c.className = 'cellttt'; });
+      paint();
+      setMsg('إنت X · دورك');
+    }
+
+    function paint() {
+      root.querySelector('#tttRound').textContent = round + ' / 3';
+      root.querySelector('#tttWins').textContent = wins;
+      root.querySelector('#tttDraws').textContent = draws;
+      root.querySelector('#tttLoss').textContent = losses;
+    }
+
+    var LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+    function winner(bd) {
+      for (var i = 0; i < LINES.length; i++) {
+        var l = LINES[i];
+        if (bd[l[0]] && bd[l[0]] === bd[l[1]] && bd[l[1]] === bd[l[2]]) return { p: bd[l[0]], line: l };
+      }
+      return bd.indexOf('') === -1 ? { p: 'draw' } : null;
+    }
+
+    function mark(i, p) {
+      b[i] = p;
+      cells[i].textContent = p;
+      cells[i].classList.add(p === 'X' ? 'x' : 'o');
+    }
+
+    function endRound(w) {
+      roundOver = true;
+      if (w === 'draw') { draws++; setMsg('تعادل في الجولة'); }
+      else if (w === 'X') { wins++; setMsg('كسبت الجولة ✓'); }
+      else { losses++; setMsg('الكمبيوتر كسب الجولة'); }
+      paint();
+      api.vibrate(w === 'X' ? 25 : 12);
+      if (round >= 3) {
+        var score = wins * 2 + draws;
+        setTimeout(function () {
+          api.end(score, {
+            label: 'نتيجة الماتش',
+            note: 'كسبت ' + wins + ' · تعادل ' + draws + ' · خسرت ' + losses + '. النقاط: كسب ٢، تعادل ١.'
+          });
+        }, 700);
+      } else {
+        round++;
+        setTimeout(function () { if (!over) newRound(); }, 750);
+      }
+    }
+
+    function aiMove() {
+      var empty = [];
+      for (var i = 0; i < 9; i++) if (!b[i]) empty.push(i);
+      if (!empty.length) return -1;
+      if (level === 'easy') return empty[Math.floor(Math.random() * empty.length)];
+
+      function findWin(p) {
+        for (var i = 0; i < 9; i++) {
+          if (b[i]) continue;
+          b[i] = p;
+          var w = winner(b);
+          b[i] = '';
+          if (w && w.p === p) return i;
+        }
+        return -1;
+      }
+      var win = findWin('O');
+      if (win >= 0) return win;
+      var block = findWin('X');
+      if (block >= 0) return block;
+      if (level === 'mid') {
+        if (!b[4]) return 4;
+        var corners = [0, 2, 6, 8].filter(function (i) { return !b[i]; });
+        if (corners.length) return corners[Math.floor(Math.random() * corners.length)];
+        return empty[Math.floor(Math.random() * empty.length)];
+      }
+      return best(b);
+    }
+
+    function best(bd) {
+      function mm(b2, turn, depth) {
+        var w = winner(b2);
+        if (w) {
+          if (w.p === 'O') return 10 - depth;
+          if (w.p === 'X') return depth - 10;
+          return 0;
+        }
+        var scores = [], moves = [];
+        for (var i = 0; i < 9; i++) {
+          if (b2[i]) continue;
+          b2[i] = turn;
+          scores.push(mm(b2, turn === 'O' ? 'X' : 'O', depth + 1));
+          moves.push(i);
+          b2[i] = '';
+        }
+        if (!moves.length) return 0;
+        var pick = turn === 'O' ? Math.max.apply(null, scores) : Math.min.apply(null, scores);
+        if (depth === 0) return moves[scores.indexOf(pick)];
+        return pick;
+      }
+      return mm(bd.slice(), 'O', 0);
+    }
+
+    function playerMove(i) {
+      if (locked || over || roundOver || b[i]) return;
+      mark(i, 'X');
+      var w = winner(b);
+      if (w) { endRound(w.p); return; }
+      locked = true;
+      setMsg('دور الكمبيوتر…');
+      setTimeout(function () {
+        var m = aiMove();
+        if (m >= 0) mark(m, 'O');
+        var w2 = winner(b);
+        locked = false;
+        if (w2) { endRound(w2.p); return; }
+        setMsg('دورك');
+      }, 320);
+    }
+
+    grid.addEventListener('click', function (e) {
+      var c = e.target.closest('.cellttt');
+      if (c) playerMove(Number(c.getAttribute('data-i')));
+    });
+
+    root.addEventListener('click', function (e) {
+      var lv = e.target.closest('[data-lvl]');
+      if (!lv) return;
+      level = lv.getAttribute('data-lvl');
+      Array.prototype.forEach.call(root.querySelectorAll('.lvl'), function (x) {
+        x.classList.toggle('on', x === lv);
+      });
+      wins = draws = losses = 0; round = 1;
+      newRound();
+    });
+
+    this.unmount = function () {};
+    newRound();
+  },
+
+  unmount: function () {}
+});
