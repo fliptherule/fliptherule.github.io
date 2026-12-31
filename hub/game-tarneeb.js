@@ -33,10 +33,10 @@ PlayBox.register({
         '.tncard svg{width:15px;height:15px;fill:currentColor}',
         '.tncard.sm{width:38px;height:54px;font-size:13px}',
         '.tncard.sm svg{width:12px;height:12px}',
-        '.tnhand{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-top:8px}',
-        '.tnhand .tncard{cursor:pointer;transition:transform .12s;width:42px;height:58px;font-size:14px}',
+        '.tnhand{display:flex;gap:3px;justify-content:center;flex-wrap:wrap;margin-top:6px}',
+        '.tnhand .tncard{cursor:pointer;transition:transform .12s;width:44px;height:62px;font-size:15px}',
         '.tnhand .tncard:active{transform:translateY(-4px)}',
-        '.tnhand .tncard.dim{opacity:.32}',
+        '.tnhand .tncard.dim{opacity:.38}',
         '.tnhand .tncard.pick{transform:translateY(-8px);box-shadow:0 0 0 2px #FFB547,0 6px 12px rgba(0,0,0,.4)}',
         '.tnmsg{text-align:center;font-size:13px;color:#CFC7EA;min-height:20px;margin-top:8px}',
         '.tnpanel{position:static;background:rgba(255,255,255,.05);border:1px solid var(--line-2);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px;text-align:center;z-index:4;margin:6px 0}',
@@ -398,6 +398,8 @@ PlayBox.register({
         '<p class="tnlog" id="tnLog"></p>' +
       '</div>';
 
+    var garea = root.querySelector('.garea');
+    if (garea) { garea.style.justifyContent = 'flex-start'; garea.style.paddingTop = '4px'; }
     var usEl = root.querySelector('#tnUs');
     var themEl = root.querySelector('#tnThem');
     var topEl = root.querySelector('#tnTop');
@@ -464,7 +466,10 @@ PlayBox.register({
         return 'دور ' + SEATS[S.turn] + ' في الطلب…';
       }
       if (S.phase === 'trump') return 'الحاكم ' + SEATS[S.declarer] + ' بيختار الطرنيب…';
-      if (S.turn === 0) return 'دورك';
+      if (S.turn === 0) {
+        if (S.trick.length) return 'دورك · المطلوب: ' + SUITS[S.trick[0].c.s].n;
+        return 'دورك · إنت اللي بتبدأ';
+      }
       return 'دور ' + SEATS[S.turn] + '…';
     }
 
