@@ -60,6 +60,7 @@
     s.xp = s.xp || 0;
     s.recent = s.recent || [];
     s.tx = s.tx || [];
+    s.social = s.social || { friends: [], out: [], in: [], blocked: [], reports: [] };
     s.wins = s.wins || {};
     s.matches = s.matches || [];
     if (!s.player || typeof s.player !== 'object') {
@@ -403,15 +404,187 @@
     return html;
   }
 
+  var SERVER_URL = '';   // هيتحدد لما نختار الباك إند المجاني
+  var serverState = { ok: false, checked: false, err: '' };
+
+  function socialSave() { save(); }
+  function codeOf(x) { return String(x || '').trim().toUpperCase(); }
+  function friendByCode(c) {
+    for (var i = 0; i < state.social.friends.length; i++) if (state.social.friends[i].code === c) return state.social.friends[i];
+    return null;
+  }
+  function isBlocked(c) { return state.social.blocked.some(function (b) { return b.code === c; }); }
+  function validCode(c) { return /^[A-Z0-9_-]{6,24}$/.test(c); }
+
+  function addFriendByCode(raw) {
+    var c = codeOf(raw);
+    if (!c) return { ok: false, msg: 'اكتب كود اللاعب الأول' };
+    if (c === codeOf(state.player.id)) return { ok: false, msg: 'ده كودك إنت — ابعت كود صاحبك' };
+    if (!validCode(c)) return { ok: false, msg: 'الكود شكله غلط. بيبقى حروف وأرقام من غير مسافات' };
+    if (friendByCode(c)) return { ok: false, msg: 'الكود ده عندك في الأصدقاء بالفعل' };
+    if (isBlocked(c)) return { ok: false, msg: 'الكود ده محظور عندك — افتحه من قايمة المحظورين الأول' };
+    if (state.social.out.some(function (r) { return r.code === c; })) return { ok: false, msg: 'إنت باعت طلب للكود ده قبل كده' };
+    state.social.out.push({ code: c, at: Date.now(), st: 'pending' });
+    socialSave();
+    return { ok: true, msg: 'الطلب اتسجل. محتاج سيرفر عشان يوصل للطرف التاني فعلاً.' };
+  }
+  function acceptRequest(c) {
+    var i = state.social.in.findIndex(function (r) { return r.code === c; });
+    if (i < 0) return;
+    var r = state.social.in.splice(i, 1)[0];
+    state.social.friends.push({ code: r.code, name: r.name || r.code, at: Date.now(), local: true });
+    socialSave(); render('friends'); toast('بقى صاحبك');
+  }
+  function rejectRequest(c) {
+    state.social.in = state.social.in.filter(function (r) { return r.code !== c; });
+    socialSave(); render('friends'); toast('الطلب اترفض');
+  }
+  function deleteFriend(c) {
+    state.social.friends = state.social.friends.filter(function (f) { return f.code !== c; });
+    socialSave(); render('friends'); toast('اتشال من الأصدقاء');
+  }
+  function blockPlayer(c) {
+    if (!isBlocked(c)) state.social.blocked.push({ code: c, at: Date.now() });
+    state.social.friends = state.social.friends.filter(function (f) { return f.code !== c; });
+    state.social.out = state.social.out.filter(function (r) { return r.code !== c; });
+    state.social.in = state.social.in.filter(function (r) { return r.code !== c; });
+    socialSave(); render('friends'); toast('اتحظر — مش هيقدر يبعتلك حاجة');
+  }
+  function unblock(c) {
+    state.social.blocked = state.social.blocked.filter(function (b) { return b.code !== c; });
+    socialSave(); render('friends'); toast('الحظر اتشال');
+  }
+  function reportPlayer(c, reason) {
+    state.social.reports.push({ code: c, reason: reason || 'بدون سبب', at: Date.now() });
+    socialSave(); render('friends');
+    toast('البلاغ اتسجل — هيتراجع لما السيرفر يشتغل');
+  }
+  function inviteFriend(c) {
+    var link = location.origin + location.pathname + '?invite=' + encodeURIComponent(c) + '&from=' + encodeURIComponent(state.player.id);
+    var txt = 'تعالى نلعب على PlayBox: ' + link;
+    if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); }
+    else if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('لينك الدعوة اتنسخ'); }).catch(function () { toast('مش عارف أنسخ — اللينك: ' + link); }); }
+    else toast('اللينك: ' + link);
+    return link;
+  }
+  function checkServer() {
+    serverState.checked = true;
+    if (!SERVER_URL) { serverState.ok = false; serverState.err = 'مفيش سيرفر متظبط لحد دلوقتي'; render('friends'); return; }
+    if (!navigator.onLine) { serverState.ok = false; serverState.err = 'مفيش نت'; render('friends'); return; }
+    fetch(SERVER_URL + '/health', { cache: 'no-store' })
+      .then(function (r) { serverState.ok = r.ok; serverState.err = r.ok ? '' : ('السيرفر رد ' + r.status); render('friends'); })
+      .catch(function () { serverState.ok = false; serverState.err = 'السيرفر مش راد'; render('friends'); });
+  }
+
   function screenFriends() {
-    return '<h1 class="screen-title">لعب جماعي</h1>' +
-      '<p class="screen-sub" style="color:var(--muted);font-size:13px;margin:0 2px 16px;line-height:1.7">اللعب مع الأصدقاء محتاج حساب وسيرفر، وجاي في التحديث الجاي. الألعاب الفردية شغالة عادي من غير حساب.</p>' +
-      '<div class="chips" style="margin-bottom:14px"><button class="chip on">مع الأصدقاء</button><button class="chip" data-soon="مباراة سريعة جاية في التحديث الجاي">مباراة سريعة</button></div>' +
-      '<div class="lobbycard"><h3>إنشاء غرفة خاصة</h3><p>شارك كود الغرفة مع صحابك ويلعبوا معاك نفس اللعبة.</p>' +
-        '<button class="btn sm" style="margin-top:12px" data-soon="الغرف محتاجة سيرفر — جاي في التحديث الجاي">إنشاء غرفة</button></div>' +
-      '<div class="lobbycard"><h3>البحث عن مباراة</h3><p>دوس ابدأ وهنجهزلك مباراة مع لاعب تاني في نفس مستواك.</p>' +
-        '<button class="btn sm accent" style="margin-top:12px" data-soon="المباريات الجماعية جاية في التحديث الجاي">ابدأ البحث</button></div>' +
-      '<div class="lobbycard"><h3>الأصدقاء</h3><p>لسه مفيش أصدقاء. الحساب والأصدقاء هيتفتحوا في التحديث الجاي.</p></div>';
+    var soc = state.social;
+    var html = '<h1 class="screen-title">لعب جماعي</h1>';
+
+    html += '<div class="srvbar ' + (serverState.ok ? 'on' : 'off') + '">' +
+      '<span class="dot"></span><span>' + (serverState.ok ? 'السيرفر متصل' : 'السيرفر مش متصل') + '</span>' +
+      '<b>' + (navigator.onLine ? 'نت ✓' : 'مفيش نت') + '</b>' +
+      '<button id="srvCheck">جرّب تاني</button></div>';
+
+    html += '<div class="srvnote">الأصدقاء محتاجين سيرفر عشان الطلبات توصل بين جهازين. لحد ما نفعّله، كل اللي بتعمله هنا بيتحفظ على جهازك ومش بيوصل لحد تاني.</div>';
+
+    html += '<div class="sec"><h2>ضيف صاحبك بالكود</h2></div>' +
+      '<div class="addrow"><input id="fCode" placeholder="اكتب كود اللاعب" maxlength="24" autocapitalize="characters" />' +
+      '<button id="fAdd">إضافة</button></div>' +
+      '<div class="fmsg" id="fMsg" hidden></div>';
+
+    if (soc.in.length) {
+      html += '<div class="sec"><h2>طلبات جاية</h2><span class="cnt">' + soc.in.length + '</span></div>';
+      soc.in.forEach(function (r) {
+        html += '<div class="frow"><span class="fic">' + r.code.slice(0, 2) + '</span>' +
+          '<span class="fi"><b>' + (r.name || r.code) + '</b><span>' + r.code + '</span></span>' +
+          '<button class="ok" data-acc="' + r.code + '">قبول</button>' +
+          '<button class="no" data-rej="' + r.code + '">رفض</button></div>';
+      });
+    }
+
+    if (soc.out.length) {
+      html += '<div class="sec"><h2>طلبات بعتّها</h2></div>';
+      soc.out.forEach(function (r) {
+        html += '<div class="frow"><span class="fic">' + r.code.slice(0, 2) + '</span>' +
+          '<span class="fi"><b>' + r.code + '</b><span>مستنية السيرفر</span></span>' +
+          '<button class="no" data-del="' + r.code + '">إلغاء</button></div>';
+      });
+    }
+
+    html += '<div class="sec"><h2>أصدقائي</h2><span class="cnt">' + soc.friends.length + '</span></div>';
+    if (!soc.friends.length) {
+      html += '<div class="empty">لسه مفيش أصدقاء. ابعت كودك لصاحبك، أو ضيف كود حد يعرفه.</div>';
+    } else {
+      soc.friends.forEach(function (f) {
+        html += '<div class="frow"><span class="fic">' + f.code.slice(0, 2) + '</span>' +
+          '<span class="fi"><b>' + f.name + '</b><span>' + f.code + (f.local ? ' · محلي' : '') + '</span></span>' +
+          '<button class="ok" data-inv="' + f.code + '">دعوة للعب</button>' +
+          '<button class="no" data-blk="' + f.code + '">حظر</button>' +
+          '<button class="no" data-del="' + f.code + '">حذف</button></div>';
+      });
+    }
+
+    html += '<div class="sec"><h2>الإبلاغ</h2></div>' +
+      '<div class="addrow"><input id="rCode" placeholder="كود اللاعب اللي عايز تبلغ عنه" maxlength="24" />' +
+      '<button id="rSend">إبلاغ</button></div>';
+
+    if (soc.blocked.length) {
+      html += '<div class="sec"><h2>محظورين</h2><span class="cnt">' + soc.blocked.length + '</span></div>';
+      soc.blocked.forEach(function (b) {
+        html += '<div class="frow"><span class="fic">' + b.code.slice(0, 2) + '</span>' +
+          '<span class="fi"><b>' + b.code + '</b><span>محظور</span></span>' +
+          '<button class="ok" data-unb="' + b.code + '">إلغاء الحظر</button></div>';
+      });
+    }
+    if (soc.reports.length) {
+      html += '<div class="sec"><h2>بلاغاتك</h2><span class="cnt">' + soc.reports.length + '</span></div>';
+      soc.reports.slice(-3).reverse().forEach(function (r) {
+        html += '<div class="frow"><span class="fic">!</span><span class="fi"><b>' + r.code + '</b><span>' + r.reason + '</span></span></div>';
+      });
+    }
+
+    html += '<div class="mycode"><span>كودك</span><b>' + codeOf(state.player.id) + '</b><button id="copyCode">نسخ</button></div>';
+    return html;
+  }
+
+  function wireFriends() {
+    var add = document.getElementById('fAdd');
+    var inp = document.getElementById('fCode');
+    var msg = document.getElementById('fMsg');
+    function showMsg(t, ok) {
+      if (!msg) return;
+      msg.hidden = false;
+      msg.textContent = t;
+      msg.className = 'fmsg ' + (ok ? 'good' : 'bad');
+    }
+    if (add && inp) add.addEventListener('click', function () {
+      var r = addFriendByCode(inp.value);
+      showMsg(r.msg, r.ok);
+      if (r.ok) { inp.value = ''; setTimeout(function () { render('friends'); }, 600); }
+    });
+    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && add) add.click(); });
+    var chk = document.getElementById('srvCheck');
+    if (chk) chk.addEventListener('click', checkServer);
+    var cp = document.getElementById('copyCode');
+    if (cp) cp.addEventListener('click', function () {
+      var c = codeOf(state.player.id);
+      if (navigator.clipboard) navigator.clipboard.writeText(c).then(function () { toast('اتنسخ'); }).catch(function () { toast(c); });
+      else toast(c);
+    });
+    var rs = document.getElementById('rSend');
+    var rc = document.getElementById('rCode');
+    if (rs && rc) rs.addEventListener('click', function () {
+      var c = codeOf(rc.value);
+      if (!validCode(c)) { showMsg('اكتب كود صحيح للإبلاغ', false); return; }
+      reportPlayer(c, 'بلاغ من الشاشة');
+      rc.value = '';
+    });
+    view.querySelectorAll('[data-acc]').forEach(function (b) { b.addEventListener('click', function () { acceptRequest(b.getAttribute('data-acc')); }); });
+    view.querySelectorAll('[data-rej]').forEach(function (b) { b.addEventListener('click', function () { rejectRequest(b.getAttribute('data-rej')); }); });
+    view.querySelectorAll('[data-del]').forEach(function (b) { b.addEventListener('click', function () { deleteFriend(b.getAttribute('data-del')); }); });
+    view.querySelectorAll('[data-blk]').forEach(function (b) { b.addEventListener('click', function () { blockPlayer(b.getAttribute('data-blk')); }); });
+    view.querySelectorAll('[data-unb]').forEach(function (b) { b.addEventListener('click', function () { unblock(b.getAttribute('data-unb')); }); });
+    view.querySelectorAll('[data-inv]').forEach(function (b) { b.addEventListener('click', function () { inviteFriend(b.getAttribute('data-inv')); }); });
   }
 
   var lbTab = 'global';
@@ -482,6 +655,7 @@
           '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
         '</div>' +
         '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب دائم' : 'ضيف — على الجهاز ده') + '</b></div>' +
+        '<p class="linknote">لو ربطت حساب: نتايجك وماتشاتك بتتنقل كلها، والعملات وXP بياخدوا الرقم الأعلى بين الحساب والضيف — مش المجموع، عشان مفيش مكافآت تتضاعف.</p>' +
         '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
       '</div>' +
       '<div class="sec"><h2>آخر الماتشات</h2><span style="font-size:11.5px;color:var(--muted-2)">آخر ٨</span></div>' +
@@ -557,6 +731,7 @@
     view.innerHTML = SCREENS[tab]();
     if (tab === 'board') paintBoard();
     if (tab === 'profile') wireProfile();
+    if (tab === 'friends') wireFriends();
     if (tab === 'games') {
       var inp = document.getElementById('gameSearch');
       if (inp) {
