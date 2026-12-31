@@ -1529,6 +1529,7 @@ if ('serviceWorker' in navigator) {
   var NAME_KEY = 'ftr.name.v1';
   var SID_KEY = 'ftr.sid.v1';
   var ADMIN_KEY = 'ftr.chat.admin';
+  var RENAME_TARGET = { p: 'pmy8klwxqjqzgtahzs9i6oaug', old: 'لاعب', score: 35700, rank: 3 };
 
   var lastId = 0;
   var open = false;
@@ -1619,6 +1620,12 @@ if ('serviceWorker' in navigator) {
     '#ftrChatAdmin.on{display:flex}',
     '#ftrChatAdmin input{flex:1;background:#160a2c;border:1px solid #3b2a63;color:#f2ecff;border-radius:8px;padding:6px 8px;font-size:12px}',
     '#ftrChatAdmin button{background:#4a1fa8;border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}',
+    '#ftrChatRename{padding:0 12px 8px;display:none;gap:6px;align-items:center;flex-wrap:wrap}',
+    '#ftrChatRename.on{display:flex}',
+    '#ftrChatRename .hint{flex:1 0 100%;font-size:11px;color:#b39ae8}',
+    '#ftrChatRename input{flex:1;min-width:90px;background:#160a2c;border:1px solid #3b2a63;color:#f2ecff;border-radius:8px;padding:6px 8px;font-size:12px}',
+    '#ftrChatRename button{background:#e9822a;border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;white-space:nowrap}',
+    '#ftrChatRename button:disabled{opacity:.5;cursor:default}',
     '#ftrChatForm{display:flex;gap:6px;padding:10px;border-top:1px solid #3b2a63;background:#271246}',
     '#ftrChatForm input{background:#160a2c;border:1px solid #3b2a63;color:#f2ecff;border-radius:10px;padding:8px;font-size:13px;min-width:0}',
     '#ftrChatName{width:74px;flex:none}',
@@ -1674,6 +1681,24 @@ if ('serviceWorker' in navigator) {
   adminRow.appendChild(adminInput);
   adminRow.appendChild(adminBtn);
 
+  var renameRow = mk('div');
+  renameRow.id = 'ftrChatRename';
+  var renameHint = mk('div', 'hint', 'تغيير اسم صف «لاعب» (٣٥٧٠٠ نقطة، المركز ٣)');
+  var renameInput = mk('input');
+  renameInput.id = 'ftrChatRenameName';
+  renameInput.type = 'text';
+  renameInput.maxLength = 14;
+  renameInput.placeholder = 'الاسم الجديد';
+  renameInput.value = 'حبيبك سبوت';
+  renameInput.autocomplete = 'off';
+  renameInput.setAttribute('aria-label', 'الاسم الجديد للصف');
+  var renameBtn = mk('button', null, 'تغيير الاسم');
+  renameBtn.type = 'button';
+  renameBtn.setAttribute('aria-label', 'تغيير اسم الصف ٣ صاحب ٣٥٧٠٠ نقطة');
+  renameRow.appendChild(renameHint);
+  renameRow.appendChild(renameInput);
+  renameRow.appendChild(renameBtn);
+
   var form = mk('form');
   form.id = 'ftrChatForm';
   var nameInput = mk('input');
@@ -1697,6 +1722,7 @@ if ('serviceWorker' in navigator) {
   panel.appendChild(list);
   panel.appendChild(note);
   panel.appendChild(adminRow);
+  panel.appendChild(renameRow);
   panel.appendChild(form);
 
   function mount() {
@@ -1704,7 +1730,10 @@ if ('serviceWorker' in navigator) {
     if (!btn.parentNode) document.body.appendChild(btn);
     if (!panel.parentNode) document.body.appendChild(panel);
     try { adminKey = window.sessionStorage.getItem(ADMIN_KEY) || ''; } catch (e) {}
-    if (adminKey) adminRow.classList.add('on');
+    if (adminKey) {
+      adminRow.classList.add('on');
+      renameRow.classList.add('on');
+    }
     drawBlockedBar();
   }
   if (document.body) mount();
@@ -1960,6 +1989,7 @@ if ('serviceWorker' in navigator) {
           adminKey = '';
           try { window.sessionStorage.removeItem(ADMIN_KEY); } catch (e) {}
           adminRow.classList.remove('on');
+          renameRow.classList.remove('on');
           say('كود الإدارة غلط.');
           return;
         }
@@ -1967,10 +1997,65 @@ if ('serviceWorker' in navigator) {
       }).catch(function () { say('النت مش متاح دلوقتي.'); });
   }
 
+  function renameTarget() {
+    if (!adminKey) return;
+    var newName = renameInput.value.trim();
+    if (!newName) { say('اكتب الاسم الجديد.'); return; }
+    renameBtn.disabled = true;
+    say('بنتأكد من الصف…');
+    fetch(API + '/api/admin/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        k: adminKey,
+        p: RENAME_TARGET.p,
+        old: RENAME_TARGET.old,
+        s: RENAME_TARGET.score,
+        rank: RENAME_TARGET.rank,
+        n: newName
+      })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { status: r.status, body: j || {} }; });
+    }).then(function (res) {
+      renameBtn.disabled = false;
+      if (res.status === 200 && res.body.ok && res.body.changed && res.body.score === RENAME_TARGET.score && res.body.rank === RENAME_TARGET.rank) {
+        renameHint.textContent = 'تم تغيير اسم الصف «' + res.body.name + '» مع بقاء ٣٥٧٠٠ نقطة في المركز ٣.';
+        renameBtn.disabled = true;
+        say('الاسم اتغيّر لـ «' + res.body.name + '»، والنقاط والترتيب زي ما هما.');
+        return;
+      }
+      if (res.status === 200 && res.body.ok && !res.body.changed) {
+        say('الاسم الجديد مطابق للاسم الموجود بالفعل.');
+        return;
+      }
+      if (res.status === 401) {
+        adminKey = '';
+        try { window.sessionStorage.removeItem(ADMIN_KEY); } catch (e) {}
+        adminRow.classList.remove('on');
+        renameRow.classList.remove('on');
+        say('كود الإدارة غلط.');
+        return;
+      }
+      if (res.status === 409) {
+        say('الصف مش مطابق للحالة المحددة، مفيش تغيير حصل.');
+        return;
+      }
+      if (res.status === 400) {
+        say('الاسم غير مقبول.');
+        return;
+      }
+      say('مش قادرين نغيّر الاسم دلوقتي.');
+    }).catch(function () {
+      renameBtn.disabled = false;
+      say('النت مش متاح دلوقتي.');
+    });
+  }
+
   btn.addEventListener('click', function () { if (open) closePanel(); else openPanel(); });
   closeBtn.addEventListener('click', closePanel);
   adminToggle.addEventListener('click', function () {
     adminRow.classList.toggle('on');
+    renameRow.classList.toggle('on', adminRow.classList.contains('on') && !!adminKey);
     if (adminRow.classList.contains('on')) adminInput.focus();
   });
   adminBtn.addEventListener('click', function () {
@@ -1979,12 +2064,14 @@ if ('serviceWorker' in navigator) {
     adminKey = v;
     try { window.sessionStorage.setItem(ADMIN_KEY, v); } catch (e) {}
     adminInput.value = '';
-    say('الإدارة اتفعّلت. اضغط «مسح» تحت أي رسالة.');
+    renameRow.classList.add('on');
+    say('الإدارة اتفعّلت. تقدر تمسح رسالة أو تغيّر اسم الصف المحدد.');
     lastId = 0;
     list.textContent = '';
     loaded = false;
     load();
   });
+  renameBtn.addEventListener('click', renameTarget);
   form.addEventListener('submit', function (e) { e.preventDefault(); send(); });
   textInput.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
