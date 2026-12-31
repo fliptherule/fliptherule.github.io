@@ -71,6 +71,7 @@
     return s;
   }
   function save() {
+    if (window.__pbFailSave) { window.__pbFailSave = false; return false; }   // test hook: simulates a dropped write
     try { localStorage.setItem(SKEY, JSON.stringify(state)); return true; }
     catch (e) { return false; }
   }
