@@ -34,12 +34,12 @@ PlayBox.register({
         '.tncard.sm{width:38px;height:54px;font-size:13px}',
         '.tncard.sm svg{width:12px;height:12px}',
         '.tnhand{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-top:8px}',
-        '.tnhand .tncard{cursor:pointer;transition:transform .12s}',
+        '.tnhand .tncard{cursor:pointer;transition:transform .12s;width:42px;height:58px;font-size:14px}',
         '.tnhand .tncard:active{transform:translateY(-4px)}',
         '.tnhand .tncard.dim{opacity:.32}',
         '.tnhand .tncard.pick{transform:translateY(-8px);box-shadow:0 0 0 2px #FFB547,0 6px 12px rgba(0,0,0,.4)}',
         '.tnmsg{text-align:center;font-size:13px;color:#CFC7EA;min-height:20px;margin-top:8px}',
-        '.tnpanel{position:absolute;inset:0;background:rgba(18,12,36,.93);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;text-align:center;z-index:4}',
+        '.tnpanel{position:static;background:rgba(255,255,255,.05);border:1px solid var(--line-2);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px;text-align:center;z-index:4;margin:6px 0}',
         '.tnpanel h4{margin:0;font-size:15px;color:#fff}',
         '.tnpanel p{margin:0;font-size:12.5px;color:#C9C1E6;line-height:1.7}',
         '.tnbids{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}',
@@ -391,8 +391,8 @@ PlayBox.register({
         '<div class="tntable" id="tnTable">' +
           '<div class="tnseat" id="tnTop"></div>' +
           '<div class="tntrick" id="tnTrick"></div>' +
-          '<div class="tnhand" id="tnHand"></div>' +
           '<div class="tnpanel" id="tnPanel" style="display:none"></div>' +
+          '<div class="tnhand" id="tnHand"></div>' +
         '</div>' +
         '<p class="tnmsg" id="tnMsg"></p>' +
         '<p class="tnlog" id="tnLog"></p>' +
