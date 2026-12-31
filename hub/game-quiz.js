@@ -101,8 +101,23 @@ PlayBox.register({
       return a;
     }
 
+    var SEEN_KEY = 'playbox.seen.quiz.v1';
+    function seenLoad() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') || []; } catch (e) { return []; } }
+    function seenSave(a) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(a)); } catch (e) {} }
+    function pickRound() {
+      var seen = seenLoad();
+      var have = {};
+      seen.forEach(function (k) { have[k] = 1; });
+      var pool = BANK.filter(function (it) { return !have[it.q]; });
+      if (pool.length < ROUNDS) { seen = []; pool = BANK.slice(); }   // دورة جديدة بعد ما البنك كله يتلعب
+      var chosen = shuffle(pool).slice(0, ROUNDS);
+      var next = seen.concat(chosen.map(function (it) { return it.q; }));
+      seenSave(next.length >= BANK.length ? [] : next);
+      return chosen;
+    }
+
     function pick() {
-      qs = shuffle(BANK).slice(0, ROUNDS).map(function (item) {
+      qs = pickRound().map(function (item) {
         var opts = item.a.map(function (text, i) { return { text: text, ok: i === item.c }; });
         return { q: item.q, opts: shuffle(opts) };
       });
