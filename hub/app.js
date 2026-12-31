@@ -70,7 +70,10 @@
     if (s.day.d !== todayKey()) s.day = { d: todayKey(), n: 0, claimed: false };
     return s;
   }
-  function save() { try { localStorage.setItem(SKEY, JSON.stringify(state)); } catch (e) {} }
+  function save() {
+    try { localStorage.setItem(SKEY, JSON.stringify(state)); return true; }
+    catch (e) { return false; }
+  }
   var state = load();
 
   function level() { return Math.floor(state.xp / XP_PER_LEVEL) + 1; }
@@ -202,7 +205,7 @@
       merged.player.avatar = merged.player.avatar || state.player.avatar;
 
       state = merged;
-      save();                                 // one atomic write
+      if (!save()) throw new Error('storage-write-failed');   // atomic: either it lands or we roll back
       paintHeader();
       return { ok: true, already: false, txId: txId };
     } catch (e) {
