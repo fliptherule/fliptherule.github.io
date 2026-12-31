@@ -293,7 +293,7 @@ PlayBox.register({
       '</div>' +
       '<div class="ghud">' +
         '<div class="stat hi"><small>فوزك</small><b id="chWins">0</b></div>' +
-        '<div class="stat"><small>خسارتك</small><b id="chLoss">0</b></div>' +
+        '<div class="stat"><small>خسائرك</small><b id="chLoss">0</b></div>' +
         '<div class="stat"><small>الحركات</small><b id="chMoves">0</b></div>' +
       '</div>' +
       '<div class="garea">' +
