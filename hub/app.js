@@ -82,10 +82,16 @@
   function totalWins() { var n = 0, k; for (k in state.wins) if (state.wins.hasOwnProperty(k)) n += state.wins[k]; return n; }
   function relTime(ts) {
     var d = Math.floor((Date.now() - ts) / 1000);
+    function ar(n, one, two, few, many) {
+      if (n === 1) return one;
+      if (n === 2) return two;
+      if (n >= 3 && n <= 10) return n + ' ' + few;
+      return n + ' ' + many;
+    }
     if (d < 60) return 'دلوقتي';
-    if (d < 3600) return Math.floor(d / 60) + ' دقيقة';
-    if (d < 86400) return Math.floor(d / 3600) + ' ساعة';
-    if (d < 604800) return Math.floor(d / 86400) + ' يوم';
+    if (d < 3600) return 'من ' + ar(Math.floor(d / 60), 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة');
+    if (d < 86400) return 'من ' + ar(Math.floor(d / 3600), 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+    if (d < 604800) return 'من ' + ar(Math.floor(d / 86400), 'يوم', 'يومين', 'أيام', 'يوم');
     var dt = new Date(ts);
     return dt.getDate() + '/' + (dt.getMonth() + 1);
   }
@@ -369,7 +375,7 @@
       '<div class="kpis">' +
         '<div class="kpi"><b>' + state.total + '</b><small>مرة لعبت</small></div>' +
         '<div class="kpi"><b>' + state.coins + '</b><small>عملة</small></div>' +
-        '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>لعبة ليها رقم</small></div>' +
+        '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
       '</div>' +
       '<p class="devnote">الأرقام دي محفوظة على الجهاز ده بس — لو غيّرت الموبايل أو مسحت بيانات المتصفح هتروح.</p>';
     return html;
@@ -469,11 +475,11 @@
           '<button id="nameSave">حفظ</button><button id="nameCancel" class="ghostb">إلغاء</button>' +
         '</div>' +
         '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
-        '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' / ' + XP_PER_LEVEL + ' XP</span></div>' +
+        '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' نقطة من ' + XP_PER_LEVEL + '</span></div>' +
         '<div class="kpis">' +
           '<div class="kpi"><b>' + state.total + '</b><small>ماتش</small></div>' +
           '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
-          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب ليها رقم</small></div>' +
+          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
         '</div>' +
         '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب دائم' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
