@@ -164,8 +164,8 @@
     }
     return list.slice(0, n);
   }
-  function suggestedGames(n) {
-    var recent = state.recent || [];
+  function suggestedGames(n, skip) {
+    var recent = (state.recent || []).concat(skip || []);
     var fresh = allGames().filter(function (g) { return recent.indexOf(g.id) < 0 && bestOf(g.id) === null; });
     var rest = allGames().filter(function (g) { return recent.indexOf(g.id) < 0 && bestOf(g.id) !== null; });
     return fresh.concat(rest).slice(0, n);
@@ -212,10 +212,11 @@
       }
     }
 
+    var pop = popularGames(3);
     html += '<div class="sec"><h2>الأكثر لعبًا</h2><button data-tab-btn="games">الكل</button></div>' +
-      '<div class="tiles">' + popularGames(3).map(tile).join('') + '</div>';
+      '<div class="tiles">' + pop.map(tile).join('') + '</div>';
 
-    var sug = suggestedGames(3);
+    var sug = suggestedGames(3, pop.map(function (g) { return g.id; }));
     if (sug.length) {
       html += '<div class="sec"><h2>مقترحة ليك</h2></div>' +
         '<div class="tiles">' + sug.map(tile).join('') + '</div>';
