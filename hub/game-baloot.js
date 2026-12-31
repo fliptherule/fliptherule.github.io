@@ -101,7 +101,7 @@ PlayBox.register({
       S.hands = [d.slice(0, 8), d.slice(8, 16), d.slice(16, 24), d.slice(24, 32)];
       S.trump = -1; S.hakim = -1; S.phase = 'bid'; S.trick = [];
       S.tricks = [0, 0]; S.trickPts = [0, 0]; S.baloot = [0, 0]; S.log = [];
-      S.bidder = S.dealer % 4; S.turn = S.bidder; S.highest = null; S.lead = S.bidder; S.lastWinner = -1;
+      S.bidder = S.dealer % 4; S.turn = S.bidder; S.highest = null; S.passCount = 0; S.lead = S.bidder; S.lastWinner = -1;
       busy = false; over = false;
       render(); step();
     }
@@ -111,18 +111,21 @@ PlayBox.register({
 
     function doBid(seat, choice) {
       if (S.phase !== 'bid') return;
+      var passed = false;
       if (choice && choice.type === 'pass') {
+        passed = true;
+        S.passCount = (S.passCount || 0) + 1;
         S.log.push(SEATS[seat] + ' بس');
       } else {
         S.highest = { seat: seat, sun: choice.type === 'sun', suit: choice.type === 'sun' ? -1 : choice.suit };
+        S.passCount = 0;
         S.log.push(SEATS[seat] + ' طلب ' + bidText(S.highest));
       }
       render();
       if (S.highest && S.highest.sun) { startPlay(); return; }
+      if (!S.highest && S.passCount >= 4) { newRound(); return; }
       var next = (S.bidder + 1) % 4;
-      var guard = 0;
-      while (guard++ < 8 && S.highest && next === S.highest.seat) next = (next + 1) % 4;
-      if (next === S.highest.seat) { startPlay(); return; }
+      if (S.highest && next === S.highest.seat) { startPlay(); return; }
       S.bidder = next; S.turn = next;
       render();
       step();
