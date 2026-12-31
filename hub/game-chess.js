@@ -293,7 +293,7 @@ PlayBox.register({
       '</div>' +
       '<div class="garea">' +
         '<div class="chwrap"><div class="chboard" id="chBoard"></div>' +
-          '<div class="chpromo" id="chPromo" hidden></div>' +
+          '<div class="chpromo" id="chPromo" style="display:none"></div>' +
         '</div>' +
         '<p class="gnote" id="chMsg">إنت الأبيض · دورك</p>' +
       '</div>';
@@ -414,14 +414,14 @@ PlayBox.register({
         ['q', 'r', 'b', 'n'].map(function (t) {
           return '<button data-promo="' + t + '">' + pieceSVG(t, 'w') + '</button>';
         }).join('') + '</div></div>';
-      promoEl.hidden = false;
+      promoEl.style.display = 'grid';
     }
     promoEl.addEventListener('click', function (e) {
       var b = e.target.closest('[data-promo]');
       if (!b || !pendingPromo) return;
       var t = b.getAttribute('data-promo');
       var m = pendingPromo.opts.filter(function (x) { return x.promo === t; })[0];
-      promoEl.hidden = true;
+      promoEl.style.display = 'none';
       pendingPromo = null;
       S = apply(S, m);
       lastMove = { from: m.from, to: m.to };
@@ -431,7 +431,7 @@ PlayBox.register({
     });
 
     function onSquare(i) {
-      if (over || thinking || S.turn !== 'w' || promoEl.hidden === false) return;
+      if (over || thinking || S.turn !== 'w' || promoEl.style.display !== 'none') return;
       var p = S.b[i];
       if (selected >= 0) {
         if (i === selected) { selected = -1; legalForSel = []; paint(); return; }
@@ -486,7 +486,7 @@ PlayBox.register({
     function reset() {
       S = startState();
       selected = -1; legalForSel = []; over = false; thinking = false; lastMove = null; moveCount = 0;
-      promoEl.hidden = true;
+      promoEl.style.display = 'none';
       movesEl.textContent = '0';
       say('إنت الأبيض · دورك');
       paint();
