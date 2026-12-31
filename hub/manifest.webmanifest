@@ -1,7 +1,7 @@
 {
-  "name": "صالة — ألعاب سريعة",
-  "short_name": "صالة",
-  "description": "تطبيق ألعاب سريعة في مكان واحد. أول لعبة: FLIP THE RULE.",
+  "name": "PlayBox — ألعاب سريعة",
+  "short_name": "PlayBox",
+  "description": "تطبيق ألعاب سريعة في مكان واحد: ٢٠٤٨، إكس-أو، الثعبان، الذاكرة، رد الفعل، تاب ماستر، أسئلة، خمّن الإيموجي، و FLIP THE RULE.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
@@ -10,12 +10,12 @@
   "display": "standalone",
   "display_override": ["standalone", "fullscreen"],
   "orientation": "portrait",
-  "background_color": "#0b0620",
-  "theme_color": "#12082a",
+  "background_color": "#17152D",
+  "theme_color": "#17152D",
   "categories": ["games", "entertainment"],
   "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "./pb-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./pb-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./pb-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
