@@ -15,7 +15,8 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var BANK = [
+    var RAW = (window.PB_QUIZ1 || []).concat(window.PB_QUIZ2 || [], window.PB_QUIZ3 || [], window.PB_QUIZ || []);
+    var BANK = RAW.length ? RAW.map(function (r) { return { q: r[0], a: r.slice(1), c: 0 }; }) : [
       { q: 'عاصمة مصر؟', a: ['القاهرة', 'الإسكندرية', 'أسوان', 'طنطا'], c: 0 },
       { q: 'أطول نهر في العالم؟', a: ['النيل', 'الأمازون', 'المسيسيبي', 'اليانغتسي'], c: 0 },
       { q: 'عدد أيام السنة الميلادية؟', a: ['365', '360', '354', '370'], c: 0 },
