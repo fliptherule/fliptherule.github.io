@@ -28,6 +28,7 @@ PlayBox.register({
         '.ccpile.stock{border-style:solid;background:#2A2150}',
         '.ccmeld{display:flex;gap:3px;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:3px 5px;margin:3px 0}',
         '.ccmelds{max-height:132px;overflow:auto}',
+        '.ccown{font-size:10.5px;color:#CFC7EA;background:rgba(255,255,255,.1);border-radius:6px;padding:2px 5px;margin-left:4px;white-space:nowrap}',
         '.cccard{width:44px;height:62px;border-radius:8px;background:#F7F4FF;color:#1B1230;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-weight:700;font-size:15px;box-shadow:0 3px 8px rgba(0,0,0,.35);user-select:none}',
         '.cccard.red{color:#C21C5B}',
         '.cccard svg{width:15px;height:15px;fill:currentColor}',
@@ -246,7 +247,7 @@ PlayBox.register({
         api.end(S.roundWins[0], {
           heading: win ? 'مبروك، كسبت!' : 'خسرت الماتش',
           label: 'جولات كسبتها',
-          note: 'النقط: ' + S.pts[0] + ' – ' + S.pts[1] + ' · اللي يوصل ٥٠٠ بيخسر · المستوى: ' + LEVELS[level]
+          note: 'فريقك: ' + S.pts[0] + ' — الخصم: ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
         });
       }, 600);
     }
@@ -365,7 +366,8 @@ PlayBox.register({
       stockEl.textContent = S.stock.length;
       discEl.innerHTML = S.discard.length ? cardHTML(S.discard[S.discard.length - 1]) : '';
       meldsEl.innerHTML = S.melds.map(function (m, i) {
-        return '<div class="ccmeld" data-meld="' + i + '">' + m.cards.map(function (c) { return cardHTML(c, 'sm'); }).join('') + '</div>';
+        return '<div class="ccmeld" data-meld="' + i + '"><span class="ccown">' + SEATS[m.seat] + '</span>' +
+          m.cards.map(function (c) { return cardHTML(c, 'sm'); }).join('') + '</div>';
       }).join('');
       handEl.innerHTML = S.hands[0].map(function (c) {
         return cardHTML(c, sel.indexOf(c.id) >= 0 ? 'sel' : '');
@@ -439,7 +441,7 @@ PlayBox.register({
         'الفتح: أول مرة لازم تنزّل ٣ مجموعات على الأقل.<br>' +
         'بعد ما تفتح، تقدر تنزّل كروت على مجموعات أي حد.<br>' +
         'أول واحد يخلص كروته بيقفل الجولة، والباقي بياخدوا نقط على اللي في إيدهم (A=11، الصور=10، الجوكر=15).<br>' +
-        'اللي يوصّل ٥٠٠ نقطة يخسر، والفريق التاني يكسب.</p>' +
+        'اللي يوصل 500 نقطة يخسر، والفريق التاني يكسب.</p>' +
         '<button class="btn primary" id="ccRulesOk">تمام، يلا نلعب</button>';
       root.appendChild(p);
       p.querySelector('#ccRulesOk').addEventListener('click', function () {
