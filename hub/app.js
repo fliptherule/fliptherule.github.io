@@ -856,6 +856,9 @@
       GAMES.push(g);
     },
     fmt: fmt,
-    toast: toast
+    toast: toast,
+    linkGuestToAccount: linkGuestToAccount,
+    guestId: function () { return state.player.guestId || (state.player.kind === 'guest' ? state.player.id : null); },
+    accountKind: function () { return state.player.kind; }
   };
 })();
