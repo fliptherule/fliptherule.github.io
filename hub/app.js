@@ -434,7 +434,7 @@
   function finish(score, opts) {
     if (!currentGame) return;
     var g = currentGame;
-    var isRecord = recordBest(g.id, score, !!g.lowerIsBetter);
+    var isRecord = (score === 0 && !g.lowerIsBetter) ? false : recordBest(g.id, score, !!g.lowerIsBetter);
     var coins = 5 + (isRecord ? 10 : 0);
     var xp = 10 + (isRecord ? 15 : 0);
     state.coins += coins;
