@@ -1,5 +1,15 @@
-const CACHE = 'sala-shell-v1';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
+const CACHE = 'playbox-v1';
+const ASSETS = [
+  './', './index.html',
+  './app.css', './fonts.css', './app.js',
+  './game-2048.js', './game-ttt.js', './game-snake.js', './game-memory.js',
+  './game-reaction.js', './game-tap.js', './game-quiz.js', './game-emoji.js',
+  './plex-400-ar.woff2', './plex-400-lt.woff2',
+  './plex-600-ar.woff2', './plex-600-lt.woff2',
+  './plex-700-ar.woff2', './plex-700-lt.woff2',
+  './pb-192.png', './pb-512.png', './pb-180.png',
+  './manifest.webmanifest'
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -12,7 +22,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k.indexOf('playbox-') === 0).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
