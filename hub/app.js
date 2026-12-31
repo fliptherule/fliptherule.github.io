@@ -59,6 +59,12 @@
     s.coins = s.coins || 0;
     s.xp = s.xp || 0;
     s.recent = s.recent || [];
+    s.wins = s.wins || {};
+    s.matches = s.matches || [];
+    if (!s.player || typeof s.player !== 'object') {
+      s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), name: 'ضيف', avatar: '', since: Date.now() };
+    }
+    if (!s.player.name) s.player.name = 'ضيف';
     s.day = s.day || { d: todayKey(), n: 0, claimed: false };
     if (s.day.d !== todayKey()) s.day = { d: todayKey(), n: 0, claimed: false };
     return s;
@@ -68,6 +74,21 @@
 
   function level() { return Math.floor(state.xp / XP_PER_LEVEL) + 1; }
   function xpInLevel() { return state.xp % XP_PER_LEVEL; }
+  function totalWins() { var n = 0, k; for (k in state.wins) if (state.wins.hasOwnProperty(k)) n += state.wins[k]; return n; }
+  function relTime(ts) {
+    var d = Math.floor((Date.now() - ts) / 1000);
+    if (d < 60) return 'دلوقتي';
+    if (d < 3600) return Math.floor(d / 60) + ' دقيقة';
+    if (d < 86400) return Math.floor(d / 3600) + ' ساعة';
+    if (d < 604800) return Math.floor(d / 86400) + ' يوم';
+    var dt = new Date(ts);
+    return dt.getDate() + '/' + (dt.getMonth() + 1);
+  }
+  function avaHTML(cls) {
+    var a = state.player.avatar;
+    if (a) return '<span class="' + cls + ' hasimg"><img src="' + a + '" alt=""></span>';
+    return '<span class="' + cls + '">' + (state.player.name || 'ض').trim().charAt(0) + '</span>';
+  }
 
   function bestOf(id) {
     var b = state.bests[id];
@@ -116,6 +137,13 @@
 
   /* ---------------- header ---------------- */
   function paintHeader() {
+    var nm = document.getElementById('meName');
+    if (nm) nm.textContent = state.player.name;
+    var av = document.getElementById('avaLetter');
+    if (av) {
+      if (state.player.avatar) { av.innerHTML = '<img src="' + state.player.avatar + '" alt="">'; av.className = 'ava hasimg'; }
+      else { av.textContent = (state.player.name || 'ض').trim().charAt(0); av.className = 'ava'; }
+    }
     var c = document.getElementById('coinCount');
     var lv = document.getElementById('lvText');
     var fill = document.getElementById('xpFill');
@@ -290,6 +318,21 @@
     return any ? html : '<div class="empty">لسه مفيش نتايج. العب أول لعبة وهتظهر هنا.</div>';
   }
 
+  function matchesList() {
+    if (!state.matches.length) return '<div class="empty">لسه مفيش ماتشات. العب أول لعبة وهتلاقي نتيجتها هنا.</div>';
+    var html = '<div class="mlist">';
+    state.matches.slice(0, 8).forEach(function (m) {
+      var g = m.g === 'flip' ? FLIP : BY_ID[m.g];
+      if (!g) return;
+      var mm = meta(g);
+      html += '<div class="mrow"><span class="ic ' + mm.tone + '">' + (ICONS[g.id] || ICONS.flip) + '</span>' +
+        '<span class="mi"><b>' + g.title + '</b><span>' + relTime(m.t) + '</span></span>' +
+        '<span class="mscore">' + fmt(m.s, g) + '</span>' +
+        '<span class="mpill ' + (m.w ? 'win' : 'lose') + '">' + (m.w ? 'فوز' : 'لعب') + '</span></div>';
+    });
+    return html + '</div>';
+  }
+
   function screenProfile() {
     var badges = [
       { on: state.total >= 1, icon: '▶', t: 'أول لعبة' },
@@ -300,16 +343,27 @@
     ];
     var html = '<h1 class="screen-title">البروفايل</h1>' +
       '<div class="pcard">' +
-        '<div class="row"><div class="avatar">ض</div>' +
-          '<div class="meta"><b>ضيف</b><span>الجهاز ده بس — تروح لو مسحت بيانات المتصفح أو غيّرت الموبايل</span></div></div>' +
+        '<div class="row">' +
+          '<button class="avaBtn" id="avaPick" aria-label="غيّر الصورة">' + avaHTML('avatar') + '<i class="cam">✎</i></button>' +
+          '<div class="meta"><b id="pName">' + state.player.name + '</b>' +
+            '<span>الجهاز ده بس — تروح لو مسحت بيانات المتصفح أو غيّرت الموبايل</span>' +
+            '<button class="edname" id="nameEdit">✎ غيّر الاسم</button></div>' +
+        '</div>' +
+        '<div class="nameform" id="nameForm" hidden>' +
+          '<input id="nameInput" maxlength="14" value="' + state.player.name.replace(/"/g, '&quot;') + '" />' +
+          '<button id="nameSave">حفظ</button><button id="nameCancel" class="ghostb">إلغاء</button>' +
+        '</div>' +
         '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' / ' + XP_PER_LEVEL + ' XP</span></div>' +
         '<div class="kpis">' +
-          '<div class="kpi"><b>' + state.total + '</b><small>ماتشات</small></div>' +
-          '<div class="kpi"><b>' + state.coins + '</b><small>عملات</small></div>' +
-          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب</small></div>' +
+          '<div class="kpi"><b>' + state.total + '</b><small>ماتش</small></div>' +
+          '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
+          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب ليها رقم</small></div>' +
         '</div>' +
+        '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
       '</div>' +
+      '<div class="sec"><h2>آخر الماتشات</h2><span style="font-size:11.5px;color:var(--muted-2)">آخر ٨</span></div>' +
+      matchesList() +
       '<div class="sec"><h2>إنجازاتي</h2></div>' +
       '<div class="badges">';
     badges.forEach(function (b) {
@@ -317,8 +371,62 @@
     });
     html += '</div><div class="sec"><h2>أفضل نتايجك</h2></div>' +
       '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>' +
-      '<button class="btn ghost" style="margin-top:6px" data-soon="الحساب جاي في التحديث الجاي">تسجيل الدخول</button>';
+      '<button class="btn ghost" style="margin-top:6px" data-soon="الحساب الدايم جاي في التحديث الجاي">اربط الحساب (قريب)</button>';
     return html;
+  }
+
+  function saveName() {
+    var inp = document.getElementById('nameInput');
+    if (!inp) return;
+    var v = (inp.value || '').trim().slice(0, 14);
+    if (!v) { toast('اكتب اسم الأول'); return; }
+    state.player.name = v; save(); paintHeader(); render('profile'); toast('الاسم اتغيّر');
+  }
+  function onAvaFile(e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.type.indexOf('image/') !== 0) { toast('اختار صورة'); return; }
+    var r = new FileReader();
+    r.onerror = function () { toast('مش عارف أقرا الملف'); };
+    r.onload = function () {
+      var img = new Image();
+      img.onerror = function () { toast('الصورة مش مقروءة'); };
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = 160; c.height = 160;
+        var ctx = c.getContext('2d');
+        var sm = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - sm) / 2, (img.height - sm) / 2, sm, sm, 0, 0, 160, 160);
+        try { state.player.avatar = c.toDataURL('image/jpeg', 0.82); }
+        catch (err) { toast('مش عارف أقرا الصورة دي'); return; }
+        save(); paintHeader(); render('profile'); toast('الصورة اتغيّرت');
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(f);
+  }
+  function openAvaPicker() {
+    var inp = document.getElementById('avaFile');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'avaFile'; inp.hidden = true;
+      inp.addEventListener('change', onAvaFile);
+      document.body.appendChild(inp);
+    }
+    inp.value = '';
+    inp.click();
+  }
+  function wireProfile() {
+    var pick = document.getElementById('avaPick');
+    if (pick) pick.addEventListener('click', openAvaPicker);
+    var ed = document.getElementById('nameEdit');
+    var form = document.getElementById('nameForm');
+    var inp = document.getElementById('nameInput');
+    if (ed && form && inp) ed.addEventListener('click', function () { form.hidden = false; inp.focus(); inp.select(); });
+    var cancel = document.getElementById('nameCancel');
+    if (cancel && form) cancel.addEventListener('click', function () { form.hidden = true; });
+    var sv = document.getElementById('nameSave');
+    if (sv) sv.addEventListener('click', saveName);
+    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveName(); });
   }
 
   var SCREENS = { home: screenHome, games: screenGames, friends: screenFriends, board: screenBoard, profile: screenProfile };
@@ -326,6 +434,7 @@
   function render(tab) {
     view.innerHTML = SCREENS[tab]();
     if (tab === 'board') paintBoard();
+    if (tab === 'profile') wireProfile();
     if (tab === 'games') {
       var inp = document.getElementById('gameSearch');
       if (inp) {
@@ -491,6 +600,10 @@
     var g = currentGame;
     var hadBest = bestOf(g.id) !== null;
     var isRecord = (score === 0 && !g.lowerIsBetter && hadBest) ? false : recordBest(g.id, score, !!g.lowerIsBetter);
+    var didWin = !!opts.win;
+    if (didWin) state.wins[g.id] = (state.wins[g.id] || 0) + 1;
+    state.matches.unshift({ g: g.id, s: score, w: didWin ? 1 : 0, t: Date.now() });
+    state.matches = state.matches.slice(0, 20);
     var coins = 5 + (isRecord ? 10 : 0);
     var xp = 10 + (isRecord ? 15 : 0);
     state.coins += coins;
