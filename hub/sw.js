@@ -1,8 +1,8 @@
-const CACHE = 'playbox-v4';
+const CACHE = 'playbox-v6';
 const ASSETS = [
   './', './index.html',
   './app.css', './fonts.css', './app.js',
-  './game-2048.js', './game-ttt.js', './game-memory.js', './game-chess.js',
+  './game-2048.js', './game-ttt.js', './game-memory.js', './game-chess.js', './game-tarneeb.js',
   './game-quiz.js', './game-emoji.js',
   './plex-400-ar.woff2', './plex-400-lt.woff2',
   './plex-600-ar.woff2', './plex-600-lt.woff2',
