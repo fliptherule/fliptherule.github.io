@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="PlayBox">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="./fonts.css">
-<link rel="stylesheet" href="./app.css?v=15">
+<link rel="stylesheet" href="./app.css?v=16">
 </head>
 <body>
 
@@ -51,8 +51,9 @@
   <p>العب، تحدى أصحابك، واكسب مكافآت — كله في مكان واحد.</p>
   <div class="dots"><i class="on"></i><i></i><i></i></div>
   <div style="width:100%;max-width:330px;display:flex;flex-direction:column;gap:10px">
-    <button class="btn accent" id="onbNext">التالي</button>
-    <button class="btn ghost" id="onbSkip">تخطي</button>
+    <button class="btn accent" id="onbStart">ابدأ اللعب</button>
+    <button class="btn ghost" id="onbNext">التالي</button>
+    <button class="btn ghost" id="onbSkip">تخطي المقدمة</button>
   </div>
 </div>
 
@@ -69,7 +70,7 @@
     <div class="word">Play<b>Box</b></div>
   </div>
   <h2>مرحبا بك في PlayBox</h2>
-  <p>العب كضيف من غير حساب، وكل نتايجك بتتحفظ على جهازك.</p>
+  <p>العب كضيف من غير حساب. نتايجك بتتحفظ على الجهاز ده بس — لو غيّرت الموبايل أو مسحت بيانات المتصفح، النتايج هتروح.</p>
   <div class="acts">
     <button class="btn" id="guestBtn">العب كضيف</button>
     <button class="btn ghost" data-soon="تسجيل الدخول جاي في التحديث الجاي">تسجيل الدخول</button>
@@ -125,7 +126,7 @@
 
 <div id="toast" class="toast" hidden><span></span></div>
 
-<script src="./app.js?v=17"></script>
+<script src="./app.js?v=18"></script>
 <script src="./game-2048.js?v=14"></script>
 <script src="./game-ttt.js?v=14"></script>
 <script src="./game-memory.js?v=14"></script>
