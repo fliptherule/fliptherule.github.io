@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ساحة — ألعاب سريعة</title>
+<meta name="theme-color" content="#12082a">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="ساحة: تطبيق ألعاب سريعة في مكان واحد. أول لعبة: FLIP THE RULE.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ساحة">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root{
+    --bg:#0b0620; --bg2:#160a2c; --surface:#1a0e34; --surface2:#150a2b;
+    --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+    --text:#f2ecff; --muted:#b39ae8; --muted2:#8d78c0;
+    --cyan:#38bdf8; --cyan2:#7dd3fc; --cyan-deep:#0e8fd0;
+    --orange:#ff7a1a; --orange2:#ff9d4d;
+    --purple:#7b3ff2;
+    --r:20px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; min-height:100%}
+  html{background:var(--bg)}
+  body{
+    background:
+      radial-gradient(120% 60% at 100% 0%, rgba(56,189,248,.16), transparent 60%),
+      radial-gradient(100% 50% at 0% 0%, rgba(123,63,242,.18), transparent 55%),
+      linear-gradient(180deg,#12082a 0%, #0b0620 55%, #0a0519 100%);
+    background-attachment:fixed;
+    color:var(--text);
+    font-family:"Segoe UI","Noto Kufi Arabic","SF Arabic",system-ui,-apple-system,Tahoma,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overscroll-behavior-y:none;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  body.locked{overflow:hidden}
+  button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+
+  /* ---------- header ---------- */
+  .top{
+    position:sticky; top:0; z-index:20;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background:linear-gradient(180deg, rgba(11,6,32,.94), rgba(11,6,32,.62) 70%, rgba(11,6,32,0));
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  }
+  .brand{display:flex; align-items:center; gap:10px; min-width:0}
+  .mark{
+    width:38px; height:38px; border-radius:12px; flex:0 0 auto;
+    background:linear-gradient(150deg,#1d1040,#12082a);
+    border:1px solid var(--line2);
+    display:grid; place-items:center;
+    box-shadow:0 6px 18px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .mark svg{width:22px; height:22px; display:block}
+  .brand b{display:block; font-size:19px; font-weight:800; letter-spacing:.2px; line-height:1.1}
+  .brand small{display:block; font-size:9.5px; letter-spacing:3px; color:var(--muted2); font-weight:700; margin-top:3px}
+  .install{
+    border:1px solid rgba(56,189,248,.45); color:var(--cyan2);
+    background:rgba(56,189,248,.10);
+    padding:8px 14px; border-radius:999px; font-size:13px; font-weight:700;
+  }
+  .install:active{transform:scale(.97)}
+
+  main{padding:6px 16px 28px; max-width:620px; margin:0 auto}
+  .lede{margin:6px 2px 18px; color:var(--muted); font-size:13.5px; line-height:1.6}
+
+  /* ---------- featured card ---------- */
+  .feature{
+    position:relative; display:block; width:100%; text-align:right;
+    border-radius:24px; overflow:hidden; isolation:isolate;
+    border:1px solid rgba(56,189,248,.28);
+    background:
+      radial-gradient(120% 90% at 8% 0%, rgba(56,189,248,.22), transparent 58%),
+      linear-gradient(165deg,#221046 0%, #180b34 52%, #130829 100%);
+    box-shadow:0 18px 44px -18px rgba(56,189,248,.35), 0 10px 30px rgba(0,0,0,.45);
+    padding:18px 18px 16px;
+    transition:transform .16s ease;
+  }
+  .feature:active{transform:scale(.988)}
+  .f-top{display:flex; align-items:center; gap:8px; margin-bottom:12px}
+  .badge{
+    display:inline-flex; align-items:center; gap:6px;
+    background:rgba(56,189,248,.16); color:var(--cyan2);
+    border:1px solid rgba(56,189,248,.4);
+    padding:5px 11px; border-radius:999px; font-size:11.5px; font-weight:700;
+  }
+  .badge i{width:6px; height:6px; border-radius:50%; background:#38f8b0; box-shadow:0 0 8px #38f8b0; display:block}
+  .f-art{
+    width:104px; height:104px; flex:0 0 auto;
+    filter:drop-shadow(0 10px 18px rgba(0,0,0,.45));
+  }
+  .f-hero{display:grid; grid-template-columns:1fr 104px; align-items:center; gap:8px; margin-top:4px}
+  .f-body{position:relative; z-index:1; min-width:0}
+  .f-name{font-size:21px; font-weight:900; letter-spacing:.4px; line-height:1.15; margin:0; white-space:nowrap}
+  .f-ar{margin:6px 0 0; color:var(--cyan2); font-size:14px; font-weight:700}
+  .f-desc{margin:9px 0 0; color:var(--muted); font-size:12.5px; line-height:1.65}
+  .f-meta{display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; position:relative; z-index:1}
+  .chip{
+    font-size:11px; color:#cbb9f5; border:1px solid var(--line2);
+    background:rgba(255,255,255,.04); padding:4px 9px; border-radius:8px;
+  }
+  .play{
+    margin-top:14px; width:100%; position:relative; z-index:1;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    background:linear-gradient(180deg,var(--orange2),var(--orange));
+    color:#1a0a04; font-weight:900; font-size:16px;
+    padding:14px; border-radius:15px;
+    box-shadow:0 10px 24px -8px rgba(255,122,26,.7), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .play:active{transform:translateY(1px) scale(.995)}
+  .play svg{width:16px; height:16px}
+
+  /* ---------- section head ---------- */
+  .sec-head{display:flex; align-items:baseline; justify-content:space-between; margin:26px 2px 12px}
+  .sec-head h2{margin:0; font-size:15px; font-weight:800; letter-spacing:.2px}
+  .sec-head span{font-size:11.5px; color:var(--muted2)}
+
+  /* ---------- grid ---------- */
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  .card{
+    position:relative; text-align:right; padding:0; overflow:hidden;
+    border-radius:var(--r); border:1px solid var(--line);
+    background:linear-gradient(180deg,var(--surface),var(--surface2));
+    box-shadow:0 8px 22px rgba(0,0,0,.32);
+  }
+  .card .art{display:block; width:100%; aspect-ratio:16/10; background:#120826; position:relative; overflow:hidden}
+  .card .art svg{position:absolute; inset:0; width:100%; height:100%}
+  .card .txt{padding:11px 12px 13px}
+  .card .nm{display:block; font-size:13.5px; font-weight:800; margin:0}
+  .card .ln{display:block; font-size:11.5px; color:var(--muted2); margin-top:5px; line-height:1.5}
+  .soon{opacity:.92}
+  .soon .art{filter:saturate(.75)}
+  .tag{
+    position:absolute; top:8px; inset-inline-start:8px; z-index:2;
+    font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:999px;
+    background:rgba(11,6,32,.72); color:#c9b8f2; border:1px solid var(--line2);
+    backdrop-filter:blur(4px);
+  }
+  .tag.live{background:rgba(56,189,248,.9); color:#071b2a; border-color:transparent}
+
+  /* ---------- idea ---------- */
+  .idea{
+    margin-top:16px; display:flex; align-items:center; gap:12px;
+    padding:14px 15px; border-radius:var(--r);
+    border:1px dashed rgba(123,63,242,.5);
+    background:linear-gradient(180deg, rgba(123,63,242,.12), rgba(123,63,242,.04));
+  }
+  .idea .ic{
+    width:36px; height:36px; flex:0 0 auto; border-radius:11px; display:grid; place-items:center;
+    background:rgba(123,63,242,.22); border:1px solid rgba(123,63,242,.45); color:#c9a9ff; font-size:18px; font-weight:800;
+  }
+  .idea b{display:block; font-size:13.5px}
+  .idea p{margin:4px 0 0; font-size:11.5px; color:var(--muted2); line-height:1.55}
+
+  footer{margin-top:26px; text-align:center; color:#6f5f96; font-size:11px; line-height:1.9}
+  footer b{color:#8d78c0; font-weight:700}
+
+  /* ---------- player ---------- */
+  .player{
+    position:fixed; inset:0; z-index:60; background:#0b0620;
+    display:flex; flex-direction:column;
+    opacity:0; transform:translateY(10px);
+    transition:opacity .22s ease, transform .22s ease;
+    padding-top:env(safe-area-inset-top);
+  }
+  .player[hidden]{display:none}
+  .player.in{opacity:1; transform:none}
+  .pbar{
+    height:50px; flex:0 0 auto; display:flex; align-items:center; gap:8px;
+    padding:0 10px; border-bottom:1px solid rgba(255,255,255,.07);
+    background:linear-gradient(180deg,#160a2c,#120827);
+  }
+  .pbar .ib{
+    width:38px; height:38px; border-radius:11px; display:grid; place-items:center;
+    background:rgba(255,255,255,.05); border:1px solid var(--line); color:#d9cffa;
+  }
+  .pbar .ib:active{background:rgba(255,255,255,.12)}
+  .pbar .ib svg{width:18px; height:18px}
+  .pbar .ttl{flex:1; text-align:center; font-size:13.5px; font-weight:800; color:#e9e0ff; letter-spacing:.2px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .pbody{position:relative; flex:1; background:#1b0b33}
+  .pbody iframe{position:absolute; inset:0; width:100%; height:100%; border:0; background:#1b0b33}
+  .pload{position:absolute; inset:0; display:grid; place-items:center; background:#12082a; z-index:2}
+  .pload[hidden]{display:none}
+  .spin{width:26px; height:26px; border-radius:50%; border:2.5px solid rgba(56,189,248,.25); border-top-color:var(--cyan); animation:sp .8s linear infinite; display:block}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* ---------- sheet ---------- */
+  .sheet{position:fixed; inset:0; z-index:70; display:grid; place-items:end center; background:rgba(6,3,18,.66); backdrop-filter:blur(3px)}
+  .sheet[hidden]{display:none}
+  .sheet .box{
+    width:100%; max-width:520px; background:linear-gradient(180deg,#1c0f39,#150a2b);
+    border:1px solid var(--line2); border-radius:22px 22px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+    animation:up .2s ease;
+  }
+  @keyframes up{from{transform:translateY(16px); opacity:.6}}
+  .sheet h3{margin:0 0 6px; font-size:15.5px}
+  .sheet p{margin:0 0 12px; font-size:12px; color:var(--muted2); line-height:1.6}
+  .sheet textarea{
+    width:100%; min-height:92px; resize:vertical; padding:12px; border-radius:14px;
+    background:#0e0722; color:var(--text); border:1px solid var(--line2);
+    font-family:inherit; font-size:13.5px; line-height:1.6;
+  }
+  .sheet .row{display:flex; gap:8px; margin-top:12px}
+  .sheet .row button{flex:1; padding:12px; border-radius:13px; font-weight:800; font-size:13.5px}
+  .sheet .ghost{border:1px solid var(--line2); color:#cbb9f5; background:rgba(255,255,255,.03)}
+  .sheet .main-b{background:linear-gradient(180deg,var(--cyan2),var(--cyan)); color:#04121d}
+  @media (min-width:430px){
+    .f-name{font-size:24px}
+    .f-hero{grid-template-columns:1fr 120px}
+    .f-art{width:120px; height:120px}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <rect x="2.5" y="2.5" width="8.4" height="8.4" rx="2.4" fill="#38bdf8"/>
+        <rect x="13.1" y="2.5" width="8.4" height="8.4" rx="2.4" fill="#7b3ff2" opacity=".55"/>
+        <rect x="2.5" y="13.1" width="8.4" height="8.4" rx="2.4" fill="#7b3ff2" opacity=".55"/>
+        <rect x="13.1" y="13.1" width="8.4" height="8.4" rx="2.4" fill="#ff7a1a"/>
+      </svg>
+    </span>
+    <div>
+      <b>ساحة</b>
+      <small>SAHA</small>
+    </div>
+  </div>
+  <button class="install" id="installBtn" hidden>تثبيت</button>
+</header>
+
+<main>
+  <p class="lede">ألعاب سريعة في مكان واحد. من غير حساب، ومن غير نت بعد أول فتح.</p>
+
+  <button class="feature" id="featureCard" aria-label="العب FLIP THE RULE">
+    <div class="f-top">
+      <span class="badge"><i></i>متاحة الآن</span>
+    </div>
+    <div class="f-hero">
+      <div class="f-body">
+        <h1 class="f-name">FLIP THE RULE</h1>
+        <p class="f-ar">عكس اللي شوفته</p>
+        <p class="f-desc">لما تبقى فهمت القواعد، إحنا بنغيرها.</p>
+      </div>
+      <svg class="f-art" viewBox="0 0 120 120" aria-hidden="true">
+        <ellipse cx="60" cy="108" rx="30" ry="6" fill="rgba(0,0,0,.32)"/>
+        <polygon points="30,44 50,24 100,24 80,44" fill="#7dd3fc"/>
+        <polygon points="80,44 100,24 100,78 80,98" fill="#0e8fd0"/>
+        <rect x="30" y="44" width="50" height="54" rx="9" fill="#38bdf8"/>
+        <rect x="36" y="50" width="38" height="9" rx="4.5" fill="#ffffff" opacity="0.22"/>
+        <circle cx="47" cy="70" r="4.6" fill="#0b0620"/>
+        <circle cx="68" cy="70" r="4.6" fill="#0b0620"/>
+        <path d="M47 82 q9 7 18 0" stroke="#0b0620" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="f-meta">
+      <span class="chip">٦٠ تحدي</span>
+      <span class="chip">١٠ ثواني للتحدي</span>
+      <span class="chip">ترتيب اللاعبين</span>
+    </div>
+    <div class="play">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.3-6.8c.6-.4.6-1.4 0-1.8L9.6 4.3C8.9 3.9 8 4.4 8 5.2z"/></svg>
+      العب
+    </div>
+  </button>
+
+  <div class="sec-head">
+    <h2>في الطريق</h2>
+    <span>٣ ألعاب</span>
+  </div>
+
+  <div class="grid">
+    <div class="card soon">
+      <span class="tag">قريب</span>
+      <div class="art">
+        <svg viewBox="0 0 160 100" aria-hidden="true">
+          <rect width="160" height="100" fill="#130a28"/>
+          <circle cx="80" cy="50" r="30" fill="none" stroke="#7b3ff2" stroke-width="2" opacity=".5"/>
+          <circle cx="80" cy="50" r="19" fill="none" stroke="#38bdf8" stroke-width="2" opacity=".55"/>
+          <circle cx="80" cy="50" r="8" fill="#ff7a1a" opacity=".8"/>
+          <path d="M80 8v10M80 82v10M8 50h10M142 50h10" stroke="#7b3ff2" stroke-width="2" opacity=".35"/>
+        </svg>
+      </div>
+      <div class="txt"><span class="nm">لعبة جديدة</span><span class="ln">هنعلن عنها قريب</span></div>
+    </div>
+
+    <div class="card soon">
+      <span class="tag">قريب</span>
+      <div class="art">
+        <svg viewBox="0 0 160 100" aria-hidden="true">
+          <rect width="160" height="100" fill="#130a28"/>
+          <path d="M46 26l-20 24 20 24" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+          <path d="M114 26l20 24-20 24" fill="none" stroke="#ff7a1a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+          <rect x="70" y="42" width="20" height="16" rx="5" fill="#7b3ff2" opacity=".5"/>
+        </svg>
+      </div>
+      <div class="txt"><span class="nm">لعبة جديدة</span><span class="ln">جاري التجهيز</span></div>
+    </div>
+
+    <div class="card soon">
+      <span class="tag">قريب</span>
+      <div class="art">
+        <svg viewBox="0 0 160 100" aria-hidden="true">
+          <rect width="160" height="100" fill="#130a28"/>
+          <rect x="30" y="58" width="16" height="24" rx="4" fill="#7b3ff2" opacity=".6"/>
+          <rect x="56" y="44" width="16" height="38" rx="4" fill="#38bdf8" opacity=".7"/>
+          <rect x="82" y="30" width="16" height="52" rx="4" fill="#7b3ff2" opacity=".45"/>
+          <rect x="108" y="50" width="16" height="32" rx="4" fill="#ff7a1a" opacity=".65"/>
+        </svg>
+      </div>
+      <div class="txt"><span class="nm">لعبة جديدة</span><span class="ln">في الطريق</span></div>
+    </div>
+
+    <button class="card" id="ideaCard" aria-label="اقترح لعبة">
+      <div class="art">
+        <svg viewBox="0 0 160 100" aria-hidden="true">
+          <rect width="160" height="100" fill="#130a28"/>
+          <circle cx="80" cy="50" r="24" fill="none" stroke="#7b3ff2" stroke-width="2" stroke-dasharray="6 6" opacity=".65"/>
+          <path d="M80 40v20M70 50h20" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="txt"><span class="nm">فكرتك هنا</span><span class="ln">اقترح لعبة</span></div>
+    </button>
+  </div>
+
+  <section class="idea">
+    <div class="ic">؟</div>
+    <div>
+      <b>عندك فكرة لعبة؟</b>
+      <p>اكتبها هنا، وانسخها، وابعتلنا. أول الأفكار هيتبني عليها الألعاب الجاية.</p>
+    </div>
+  </section>
+
+  <footer>
+    <b>ساحة</b> · نسخة تجريبية<br>
+    تشتغل من غير نت بعد أول فتح. من غير حساب ومن غير إعلانات.
+  </footer>
+</main>
+
+<div class="player" id="player" hidden>
+  <div class="pbar">
+    <button class="ib" id="backBtn" aria-label="رجوع للقايمة">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+    <div class="ttl" id="gTitle">اللعبة</div>
+    <button class="ib" id="reloadBtn" aria-label="إعادة تحميل">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+    </button>
+  </div>
+  <div class="pbody">
+    <iframe id="frame" title="اللعبة" allow="fullscreen; autoplay; vibration; clipboard-write"></iframe>
+    <div class="pload" id="pload"><span class="spin"></span></div>
+  </div>
+</div>
+
+<div class="sheet" id="ideaSheet" hidden>
+  <div class="box">
+    <h3>اقترح لعبة</h3>
+    <p>اكتب الفكرة بجملة أو جملتين، وبعدين انسخها وابعتها.</p>
+    <textarea id="ideaText" placeholder="مثال: لعبة أرقام بتحلّها قبل ما الوقت يخلص"></textarea>
+    <div class="row">
+      <button class="ghost" id="ideaClose">إلغاء</button>
+      <button class="main-b" id="ideaCopy">انسخ الفكرة</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  var GAMES = {
+    flip: { ar: 'عكس اللي شوفته', en: 'FLIP THE RULE', src: '../game6.html' }
+  };
+
+  var player = document.getElementById('player');
+  var frame = document.getElementById('frame');
+  var pload = document.getElementById('pload');
+  var gTitle = document.getElementById('gTitle');
+  var isOpen = false;
+
+  function openGame(id) {
+    var g = GAMES[id];
+    if (!g) return;
+    gTitle.textContent = g.ar;
+    if (frame.getAttribute('src') !== g.src) {
+      pload.hidden = false;
+      frame.setAttribute('src', g.src);
+    }
+    player.hidden = false;
+    document.body.classList.add('locked');
+    requestAnimationFrame(function () { player.classList.add('in'); });
+    isOpen = true;
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    if (location.hash !== '#game/' + id) history.pushState({ game: id }, '', '#game/' + id);
+  }
+
+  function hidePlayer() {
+    player.classList.remove('in');
+    document.body.classList.remove('locked');
+    isOpen = false;
+    setTimeout(function () { if (!isOpen) player.hidden = true; }, 240);
+  }
+
+  function backToHub() {
+    if (history.state && history.state.game) history.back();
+    else hidePlayer();
+  }
+
+  document.getElementById('featureCard').addEventListener('click', function () { openGame('flip'); });
+  document.getElementById('backBtn').addEventListener('click', backToHub);
+  document.getElementById('reloadBtn').addEventListener('click', function () {
+    pload.hidden = false;
+    frame.setAttribute('src', frame.getAttribute('src'));
+  });
+  frame.addEventListener('load', function () { pload.hidden = true; });
+  window.addEventListener('popstate', function () { if (isOpen) hidePlayer(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen) backToHub(); });
+
+  /* idea sheet */
+  var sheet = document.getElementById('ideaSheet');
+  var ideaText = document.getElementById('ideaText');
+  var copyBtn = document.getElementById('ideaCopy');
+  function openSheet() { sheet.hidden = false; setTimeout(function () { ideaText.focus(); }, 60); }
+  function closeSheet() { sheet.hidden = true; copyBtn.textContent = 'انسخ الفكرة'; }
+  document.getElementById('ideaCard').addEventListener('click', openSheet);
+  document.getElementById('ideaClose').addEventListener('click', closeSheet);
+  sheet.addEventListener('click', function (e) { if (e.target === sheet) closeSheet(); });
+  copyBtn.addEventListener('click', function () {
+    var t = (ideaText.value || '').trim();
+    if (!t) { ideaText.focus(); return; }
+    var done = function () { copyBtn.textContent = 'اتنسخت ✓'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, function () { ideaText.select(); document.execCommand('copy'); done(); });
+    } else {
+      ideaText.select(); document.execCommand('copy'); done();
+    }
+  });
+
+  /* install */
+  var installBtn = document.getElementById('installBtn');
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferred = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', function () {
+    if (!deferred) { installBtn.hidden = true; return; }
+    deferred.prompt();
+    deferred.userChoice.then(function () { deferred = null; installBtn.hidden = true; });
+  });
+  window.addEventListener('appinstalled', function () { installBtn.hidden = true; });
+
+  /* service worker */
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+
+  /* deep link: #game/flip */
+  if (location.hash.indexOf('#game/') === 0) {
+    var id = location.hash.slice(6);
+    if (GAMES[id]) openGame(id);
+  }
+</script>
+</body>
+</html>
