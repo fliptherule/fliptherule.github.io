@@ -87,8 +87,23 @@ PlayBox.register({
       return b;
     }
 
+    var SEEN_KEY = 'playbox.seen.emoji.v1';
+    function seenLoad() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') || []; } catch (e) { return []; } }
+    function seenSave(a) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(a)); } catch (e) {} }
+    function pickRound() {
+      var seen = seenLoad();
+      var have = {};
+      seen.forEach(function (k) { have[k] = 1; });
+      var pool = BANK.filter(function (it) { return !have[it.e]; });
+      if (pool.length < ROUNDS) { seen = []; pool = BANK.slice(); }
+      var chosen = shuffle(pool).slice(0, ROUNDS);
+      var next = seen.concat(chosen.map(function (it) { return it.e; }));
+      seenSave(next.length >= BANK.length ? [] : next);
+      return chosen;
+    }
+
     function pick() {
-      items = shuffle(BANK).slice(0, ROUNDS).map(function (item) {
+      items = pickRound().map(function (item) {
         var others = shuffle(BANK.filter(function (x) { return x.a !== item.a; })).slice(0, 3)
           .map(function (x) { return x.a; });
         var opts = shuffle([item.a].concat(others));
