@@ -256,8 +256,8 @@
     ];
     var html = '<h1 class="screen-title">البروفايل</h1>' +
       '<div class="pcard">' +
-        '<div class="row"><div class="avatar">P</div>' +
-          '<div class="meta"><b>لاعب PlayBox</b><span>ضيف · بياناتك على جهازك بس</span></div></div>' +
+        '<div class="row"><div class="avatar">ض</div>' +
+          '<div class="meta"><b>ضيف</b><span>بياناتك على جهازك بس</span></div></div>' +
         '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' / ' + XP_PER_LEVEL + ' XP</span></div>' +
         '<div class="kpis">' +
@@ -336,7 +336,18 @@
     var n = (name || 'لاعب').trim();
     return n.slice(0, 1);
   }
+  function dedupe(rows) {
+    var seen = {}, out = [];
+    rows.forEach(function (r) {
+      var k = String(r.n || '').trim();
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      out.push(r);
+    });
+    return out;
+  }
   function drawRows(wrap, rows, offline) {
+    rows = rows ? dedupe(rows) : rows;
     if (!rows || !rows.length) {
       wrap.innerHTML = '<div class="empty">الترتيب مش متاح دلوقتي. جرّب تاني وانت متصل.</div>';
       return;
