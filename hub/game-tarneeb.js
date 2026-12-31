@@ -1,0 +1,537 @@
+/* Tarneeb — 4 players, fixed partners, Egyptian rules */
+PlayBox.register({
+  id: 'tarneeb',
+  title: 'طرنيب',
+  line: '٤ لاعبين · إنت وشريكك ضد الكمبيوتر',
+  unit: 'نقطة',
+  icon: '🃏',
+  art: '<svg viewBox="0 0 160 100" aria-hidden="true">' +
+    '<rect width="160" height="100" fill="#1E1636"/>' +
+    '<rect x="34" y="22" width="42" height="58" rx="8" fill="#F4F1FF" transform="rotate(-9 55 51)"/>' +
+    '<rect x="84" y="22" width="42" height="58" rx="8" fill="#7357E8"/>' +
+    '<path d="M105 34c6 8 11 11 11 16a6 6 0 0 1-9 5l1.5 7h-7l1.5-7a6 6 0 0 1-9-5c0-5 5-8 11-16z" fill="#FFB547"/>' +
+    '<path d="M44 36l7 10-7 10-7-10z" fill="#B0246C"/>' +
+    '<rect x="40" y="60" width="30" height="6" rx="3" fill="#2A1D42"/>' +
+    '</svg>',
+
+  mount: function (root, api) {
+    /* ---------- styles ---------- */
+    if (!document.getElementById('tnStyle')) {
+      var st = document.createElement('style');
+      st.id = 'tnStyle';
+      st.textContent = [
+        '.tnhud{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}',
+        '.tnseat{display:flex;gap:6px;align-items:center;justify-content:center;margin:2px 0}',
+        '.tnpill{background:rgba(255,255,255,.07);border:1px solid var(--line-2);border-radius:999px;padding:4px 10px;font-size:12px;color:#CFC7EA;display:flex;gap:6px;align-items:center}',
+        '.tnpill b{color:#fff;font-weight:600}',
+        '.tnpill.on{border-color:#FFB547;box-shadow:0 0 0 2px rgba(255,181,71,.25)}',
+        '.tntable{position:relative;width:100%;max-width:360px;margin:6px auto 0;background:radial-gradient(120% 90% at 50% 10%,#2B2154,#1A1338 70%);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:10px 8px;min-height:250px;display:flex;flex-direction:column;justify-content:space-between}',
+        '.tntrick{display:flex;justify-content:center;align-items:center;gap:6px;min-height:78px;position:relative}',
+        '.tnslot{width:46px;height:64px;border-radius:8px;border:1px dashed rgba(255,255,255,.12);display:grid;place-items:center}',
+        '.tncard{width:46px;height:64px;border-radius:8px;background:#F7F4FF;color:#1B1230;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-weight:700;font-size:15px;box-shadow:0 3px 8px rgba(0,0,0,.35);user-select:none}',
+        '.tncard.red{color:#C21C5B}',
+        '.tncard svg{width:15px;height:15px;fill:currentColor}',
+        '.tncard.sm{width:38px;height:54px;font-size:13px}',
+        '.tncard.sm svg{width:12px;height:12px}',
+        '.tnhand{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-top:8px}',
+        '.tnhand .tncard{cursor:pointer;transition:transform .12s}',
+        '.tnhand .tncard:active{transform:translateY(-4px)}',
+        '.tnhand .tncard.dim{opacity:.32}',
+        '.tnhand .tncard.pick{transform:translateY(-8px);box-shadow:0 0 0 2px #FFB547,0 6px 12px rgba(0,0,0,.4)}',
+        '.tnmsg{text-align:center;font-size:13px;color:#CFC7EA;min-height:20px;margin-top:8px}',
+        '.tnpanel{position:absolute;inset:0;background:rgba(18,12,36,.93);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;text-align:center;z-index:4}',
+        '.tnpanel h4{margin:0;font-size:15px;color:#fff}',
+        '.tnpanel p{margin:0;font-size:12.5px;color:#C9C1E6;line-height:1.7}',
+        '.tnbids{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}',
+        '.tnbids button,.tnsuits button{background:rgba(255,255,255,.09);border:1px solid var(--line-2);color:#fff;border-radius:10px;padding:8px 11px;font-size:14px;font-weight:600}',
+        '.tnbids button:disabled{opacity:.3}',
+        '.tnsuits{display:flex;gap:8px}',
+        '.tnsuits button{width:52px;height:58px;display:grid;place-items:center;font-size:22px}',
+        '.tnsuits svg{width:22px;height:22px;fill:#fff}',
+        '.tnsuits button.red svg{fill:#FF7BA9}',
+        '.tnlog{font-size:11.5px;color:#9F97C0;text-align:center;margin-top:6px;line-height:1.6}'
+      ].join('\n');
+      document.head.appendChild(st);
+    }
+
+    /* ---------- helpers ---------- */
+    var SUITS = [
+      { n: 'سباتي', red: false },
+      { n: 'كوبا', red: true },
+      { n: 'ديناري', red: true },
+      { n: 'سيف', red: false }
+    ];
+    var SUIT_PATH = [
+      'M12 3c4.5 5.6 7.5 8 7.5 11.2a4.3 4.3 0 0 1-6.6 3.6l1 4.7h-3.8l1-4.7A4.3 4.3 0 0 1 4.5 14.2C4.5 11 7.5 8.6 12 3z',
+      'M12 21s-8.2-5-8.2-10.2A4.6 4.6 0 0 1 12 7.4a4.6 4.6 0 0 1 8.2 3.4C20.2 16 12 21 12 21z',
+      'M12 2.5l7 9.7-7 9.7-7-9.7z',
+      'M12 3a4.1 4.1 0 0 1 3.5 6.2A4.1 4.1 0 1 1 12 15.2a4.1 4.1 0 1 1-3.5-6A4.1 4.1 0 0 1 12 3z'
+    ];
+    var RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+    var SEATS = ['إنت', 'خصم ١', 'شريكك', 'خصم ٢'];
+    var TEAM_OF = [0, 1, 0, 1];
+    var LEVELS = { easy: 'مبتدئ', mid: 'متوسط', hard: 'قوي' };
+    var TARGET = 41;
+
+    var level = 'mid';
+    var S = null, busy = false, over = false;
+    var stats = loadStats();
+
+    function loadStats() {
+      try { return JSON.parse(localStorage.getItem('playbox.tarneeb.v1') || 'null') || { wins: 0, best: 0, matches: 0 }; }
+      catch (e) { return { wins: 0, best: 0, matches: 0 }; }
+    }
+    function saveStats(s) { try { localStorage.setItem('playbox.tarneeb.v1', JSON.stringify(s)); } catch (e) {} }
+
+    function rankTxt(r) { return RANKS[r] || String(r); }
+    function suitSVG(s) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + SUIT_PATH[s] + '"/></svg>'; }
+    function cardHTML(c, extra) {
+      return '<div class="tncard ' + (SUITS[c.s].red ? 'red ' : '') + (extra || '') + '" data-r="' + c.r + '" data-s="' + c.s + '">' +
+        '<span>' + rankTxt(c.r) + '</span>' + suitSVG(c.s) + '</div>';
+    }
+
+    /* ---------- deck ---------- */
+    function newDeck() {
+      var d = [];
+      for (var s = 0; s < 4; s++) for (var r = 2; r <= 14; r++) d.push({ r: r, s: s });
+      for (var i = d.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = d[i]; d[i] = d[j]; d[j] = t;
+      }
+      return d;
+    }
+
+    /* ---------- match / round ---------- */
+    function newMatch() {
+      S = {
+        pts: [0, 0], round: 0, dealer: 0,
+        hands: [[], [], [], []], trick: [], trump: -1, declarer: -1, bid: 0,
+        turn: 0, leader: 0, tricks: [0, 0], phase: 'bid', log: [],
+        bidder: 0, highBid: 0, highBidder: -1, passed: [false, false, false, false]
+      };
+      newRound();
+    }
+
+    function newRound() {
+      S.round++;
+      var d = newDeck();
+      S.hands = [d.slice(0, 13), d.slice(13, 26), d.slice(26, 39), d.slice(39, 52)];
+      S.trick = []; S.trump = -1; S.declarer = -1; S.bid = 0;
+      S.tricks = [0, 0]; S.phase = 'bid'; S.log = [];
+      S.bidder = S.dealer % 4; S.highBid = 0; S.highBidder = -1;
+      S.passed = [false, false, false, false];
+      S.turn = S.bidder;
+      over = false; busy = false;
+      render();
+      step();
+    }
+
+    /* ---------- bidding ---------- */
+    function handStrength(hand, seat) {
+      var best = 0;
+      for (var s = 0; s < 4; s++) {
+        var cards = hand.filter(function (c) { return c.s === s; });
+        var hi = cards.filter(function (c) { return c.r >= 12; }).length;
+        var score = cards.length + hi * 0.55 + (cards.length >= 5 ? 0.6 : 0);
+        if (score > best) best = score;
+      }
+      var aces = hand.filter(function (c) { return c.r === 14; }).length;
+      return best + aces * 0.35;
+    }
+
+    function aiBid(seat) {
+      var st = handStrength(S.hands[seat], seat);
+      var base = Math.round(4.4 + st * 0.72);
+      if (level === 'easy') base -= 1;
+      if (level === 'hard') base += 1;
+      base = Math.max(7, Math.min(13, base));
+      if (base <= S.highBid) base = S.highBid + 1;
+      if (base > 13) return 0;
+      return base;
+    }
+
+    function doBid(seat, val) {
+      if (S.phase !== 'bid') return;
+      if (val > 0) {
+        S.highBid = val; S.highBidder = seat;
+        S.log.push(SEATS[seat] + ' طلب ' + val);
+      } else {
+        S.passed[seat] = true;
+        S.log.push(SEATS[seat] + ' بس');
+      }
+      render();
+      nextBidder();
+    }
+
+    function nextBidder() {
+      var live = [0, 1, 2, 3].filter(function (i) { return !S.passed[i]; });
+      if (S.highBidder >= 0) live = live.filter(function (i) { return i !== S.highBidder; });
+      if (live.length === 0 || (S.highBid >= 13 && S.highBidder >= 0)) {
+        if (S.highBidder < 0) { newRound(); return; }
+        S.phase = 'trump';
+        S.declarer = S.highBidder;
+        S.bid = S.highBid;
+        S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
+        render();
+        if (S.declarer !== 0) setTimeout(function () { chooseTrump(S.declarer, bestSuit(S.hands[S.declarer])); }, 700);
+        return;
+      }
+      var n = (S.bidder + 1) % 4;
+      var guard = 0;
+      while (S.passed[n] && guard++ < 8) n = (n + 1) % 4;
+      S.bidder = n;
+      S.turn = n;
+      render();
+      step();
+    }
+
+    function bestSuit(hand) {
+      var best = 0, bestScore = -1;
+      for (var s = 0; s < 4; s++) {
+        var cards = hand.filter(function (c) { return c.s === s; });
+        var score = cards.length * 2 + cards.filter(function (c) { return c.r >= 12; }).length;
+        if (score > bestScore) { bestScore = score; best = s; }
+      }
+      return best;
+    }
+
+    function chooseTrump(seat, suit) {
+      S.trump = suit;
+      S.phase = 'play';
+      S.leader = seat;
+      S.turn = seat;
+      S.log.push('الطرنيب: ' + SUITS[suit].n);
+      render();
+      step();
+    }
+
+    /* ---------- play ---------- */
+    function cardPower(c) { return c.s === S.trump ? c.r + 20 : c.r; }
+
+    function legalCards(seat) {
+      var hand = S.hands[seat];
+      if (!S.trick.length) return hand.slice();
+      var led = S.trick[0].c.s;
+      var follow = hand.filter(function (c) { return c.s === led; });
+      return follow.length ? follow : hand.slice();
+    }
+
+    function trickWinner() {
+      if (!S.trick.length) return -1;
+      var best = S.trick[0];
+      for (var i = 1; i < S.trick.length; i++) {
+        if (cardPower(S.trick[i].c) > cardPower(best.c)) best = S.trick[i];
+      }
+      return best.seat;
+    }
+
+    function playCard(seat, card) {
+      if (S.phase !== 'play' || S.turn !== seat) return false;
+      var legal = legalCards(seat);
+      var ok = legal.some(function (c) { return c.r === card.r && c.s === card.s; });
+      if (!ok) return false;
+      var hand = S.hands[seat];
+      hand.splice(hand.findIndex(function (c) { return c.r === card.r && c.s === card.s; }), 1);
+      S.trick.push({ seat: seat, c: card });
+      S.turn = (S.turn + 1) % 4;
+      render();
+      if (S.trick.length === 4) {
+        busy = true;
+        setTimeout(finishTrick, 750);
+      } else {
+        step();
+      }
+      return true;
+    }
+
+    function finishTrick() {
+      var w = trickWinner();
+      var t = TEAM_OF[w];
+      S.tricks[t]++;
+      S.log.push(SEATS[w] + ' خد الجولة (' + S.tricks[0] + '-' + S.tricks[1] + ')');
+      S.trick = [];
+      S.leader = w;
+      S.turn = w;
+      busy = false;
+      render();
+      if (S.hands[0].length === 0) { scoreRound(); return; }
+      step();
+    }
+
+    function scoreRound() {
+      var decl = TEAM_OF[S.declarer];
+      var def = 1 - decl;
+      var made = S.tricks[decl];
+      var gained, note;
+      if (made >= S.bid) {
+        gained = S.bid;
+        if (made === 13) { gained += 13; note = 'كبو!'; }
+      } else {
+        S.pts[def] += S.bid;
+        note = 'فشل الطلب';
+        S.log.push('فشل الطلب — الخصم خد ' + S.bid);
+        render();
+        setTimeout(nextRoundOrEnd, 1400);
+        return;
+      }
+      S.pts[decl] += gained;
+      S.log.push('الفريق ' + (decl === 0 ? 'بتاعك' : 'الخصم') + ' خد ' + gained + (note ? ' (' + note + ')' : ''));
+      render();
+      setTimeout(nextRoundOrEnd, 1400);
+    }
+
+    function nextRoundOrEnd() {
+      if (S.pts[0] >= TARGET || S.pts[1] >= TARGET) {
+        endMatch();
+        return;
+      }
+      S.dealer = (S.dealer + 1) % 4;
+      newRound();
+    }
+
+    function endMatch() {
+      over = true;
+      var win = S.pts[0] >= TARGET;
+      stats.matches = (stats.matches || 0) + 1;
+      if (win) {
+        stats.wins++;
+        if (S.pts[0] > (stats.best || 0)) stats.best = S.pts[0];
+      }
+      saveStats(stats);
+      render();
+      setTimeout(function () {
+        api.end(S.pts[0], {
+          heading: win ? 'مبروك، كسبت الماتش!' : 'خسرت الماتش',
+          label: 'نقاط فريقك',
+          note: 'النتيجة ' + S.pts[0] + ' – ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
+        });
+      }, 600);
+    }
+
+    /* ---------- AI ---------- */
+    function aiPlay(seat) {
+      var hand = S.hands[seat];
+      var legal = legalCards(seat);
+      if (legal.length === 1) return legal[0];
+      var led = S.trick.length ? S.trick[0].c.s : -1;
+      var partner = (seat + 2) % 4;
+      var w = trickWinner();
+      var partnerWinning = w === partner;
+
+      function lowest(cards) { return cards.slice().sort(function (a, b) { return cardPower(a) - cardPower(b); })[0]; }
+      function highest(cards) { return cards.slice().sort(function (a, b) { return cardPower(b) - cardPower(a); })[0]; }
+
+      if (led === -1) {
+        // leading
+        var bySuit = {};
+        legal.forEach(function (c) { (bySuit[c.s] = bySuit[c.s] || []).push(c); });
+        var trumps = legal.filter(function (c) { return c.s === S.trump; });
+        var iAmDeclTeam = TEAM_OF[seat] === TEAM_OF[S.declarer];
+        if (iAmDeclTeam && trumps.length >= 2 && level !== 'easy' && S.hands[0].length > 4) {
+          return highest(trumps);
+        }
+        if (level === 'easy') return legal[Math.floor(Math.random() * legal.length)];
+        // lead an ace of a side suit if available
+        var ace = legal.filter(function (c) { return c.r === 14 && c.s !== S.trump; });
+        if (ace.length && level === 'hard') return ace[0];
+        // otherwise low from longest side suit
+        var bestSuit = -1, bestLen = -1;
+        Object.keys(bySuit).forEach(function (k) {
+          if (Number(k) === S.trump) return;
+          if (bySuit[k].length > bestLen) { bestLen = bySuit[k].length; bestSuit = Number(k); }
+        });
+        if (bestSuit >= 0) return lowest(bySuit[bestSuit]);
+        return lowest(legal);
+      }
+
+      var cur = S.trick.reduce(function (a, b) { return cardPower(a.c) >= cardPower(b.c) ? a : b; }).c;
+      var canBeat = legal.filter(function (c) { return cardPower(c) > cardPower(cur); });
+
+      if (partnerWinning) {
+        if (level === 'easy') return legal[Math.floor(Math.random() * legal.length)];
+        return lowest(legal);
+      }
+      if (canBeat.length) {
+        if (level === 'easy' && Math.random() < 0.35) return lowest(legal);
+        return lowest(canBeat);
+      }
+      return lowest(legal);
+    }
+
+    function step() {
+      if (over || busy) return;
+      if (S.phase === 'bid') {
+        if (S.bidder === 0) return; // wait for the human
+        busy = true;
+        setTimeout(function () {
+          busy = false;
+          doBid(S.bidder, aiBid(S.bidder));
+        }, 650);
+        return;
+      }
+      if (S.phase !== 'play') return;
+      if (S.turn === 0) return;
+      busy = true;
+      setTimeout(function () {
+        busy = false;
+        if (S.phase !== 'play' || S.turn === 0) return;
+        var c = aiPlay(S.turn);
+        playCard(S.turn, c);
+      }, level === 'hard' ? 620 : 700);
+    }
+
+    /* ---------- render ---------- */
+    root.innerHTML =
+      '<div class="ghud">' +
+        '<div class="stat hi"><small>فريقك</small><b id="tnUs">0</b></div>' +
+        '<div class="stat"><small>الخصم</small><b id="tnThem">0</b></div>' +
+        '<div class="stat"><small>الهدف</small><b>41</b></div>' +
+      '</div>' +
+      '<div class="garea">' +
+        '<div class="tntable" id="tnTable">' +
+          '<div class="tnseat" id="tnTop"></div>' +
+          '<div class="tntrick" id="tnTrick"></div>' +
+          '<div class="tnhand" id="tnHand"></div>' +
+          '<div class="tnpanel" id="tnPanel" style="display:none"></div>' +
+        '</div>' +
+        '<p class="tnmsg" id="tnMsg"></p>' +
+        '<p class="tnlog" id="tnLog"></p>' +
+      '</div>';
+
+    var usEl = root.querySelector('#tnUs');
+    var themEl = root.querySelector('#tnThem');
+    var topEl = root.querySelector('#tnTop');
+    var trickEl = root.querySelector('#tnTrick');
+    var handEl = root.querySelector('#tnHand');
+    var panelEl = root.querySelector('#tnPanel');
+    var msgEl = root.querySelector('#tnMsg');
+    var logEl = root.querySelector('#tnLog');
+
+    function render() {
+      if (!S) return;
+      usEl.textContent = S.pts[0];
+      themEl.textContent = S.pts[1];
+      topEl.innerHTML = [1, 2, 3].map(function (i) {
+        return '<span class="tnpill' + (S.turn === i && S.phase !== 'over' ? ' on' : '') + '">' +
+          SEATS[i] + ' <b>' + S.hands[i].length + '</b></span>';
+      }).join('');
+
+      var slots = '';
+      for (var k = 0; k < 4; k++) {
+        var t = S.trick[k];
+        slots += '<div class="tnslot">' + (t ? cardHTML(t.c, 'sm') : '') + '</div>';
+      }
+      trickEl.innerHTML = slots;
+
+      handEl.innerHTML = S.hands[0].slice().sort(function (a, b) {
+        if (a.s !== b.s) return a.s - b.s;
+        return b.r - a.r;
+      }).map(function (c) {
+        var legalNow = S.phase === 'play' && S.turn === 0 && legalCards(0).some(function (x) { return x.r === c.r && x.s === c.s; });
+        var dim = (S.phase === 'play' && S.turn === 0 && !legalNow) ? ' dim' : '';
+        return cardHTML(c, dim);
+      }).join('');
+
+      msgEl.textContent = statusText();
+      logEl.textContent = S.log.slice(-2).join(' · ');
+
+      // panels
+      if (S.phase === 'bid' && S.turn === 0) {
+        var btns = '';
+        for (var v = 7; v <= 13; v++) {
+          btns += '<button data-bid="' + v + '"' + (v <= S.highBid ? ' disabled' : '') + '>' + v + '</button>';
+        }
+        panelEl.style.display = 'flex';
+        panelEl.innerHTML = '<h4>اطلب كام؟</h4>' +
+          '<p>أعلى طلب دلوقتي: ' + (S.highBid ? S.highBid + ' من ' + SEATS[S.highBidder] : 'مفيش') + '</p>' +
+          '<div class="tnbids">' + btns + '<button data-bid="0">بس</button></div>';
+      } else if (S.phase === 'trump' && S.declarer === 0) {
+        panelEl.style.display = 'flex';
+        panelEl.innerHTML = '<h4>اختار الطرنيب</h4><p>إنت الحاكم بـ ' + S.bid + '</p><div class="tnsuits">' +
+          [0, 1, 2, 3].map(function (s) {
+            return '<button class="' + (SUITS[s].red ? 'red' : '') + '" data-trump="' + s + '">' + suitSVG(s) + '</button>';
+          }).join('') + '</div>';
+      } else {
+        panelEl.style.display = 'none';
+        panelEl.innerHTML = '';
+      }
+    }
+
+    function statusText() {
+      if (over) return 'خلصت الماتش';
+      if (S.phase === 'bid') {
+        if (S.turn === 0) return 'دورك تطلب';
+        return 'دور ' + SEATS[S.turn] + ' في الطلب…';
+      }
+      if (S.phase === 'trump') return 'الحاكم ' + SEATS[S.declarer] + ' بيختار الطرنيب…';
+      if (S.turn === 0) return 'دورك';
+      return 'دور ' + SEATS[S.turn] + '…';
+    }
+
+    /* ---------- interaction ---------- */
+    root.addEventListener('click', function (e) {
+      var lv = e.target.closest('[data-lvl]');
+      if (lv) {
+        level = lv.getAttribute('data-lvl');
+        Array.prototype.forEach.call(root.querySelectorAll('.lvl'), function (x) { x.classList.toggle('on', x === lv); });
+        newMatch();
+        return;
+      }
+      var b = e.target.closest('[data-bid]');
+      if (b && S.phase === 'bid' && S.turn === 0) { doBid(0, Number(b.getAttribute('data-bid'))); return; }
+      var tr = e.target.closest('[data-trump]');
+      if (tr && S.phase === 'trump' && S.declarer === 0) { chooseTrump(0, Number(tr.getAttribute('data-trump'))); return; }
+      var card = e.target.closest('.tnhand .tncard');
+      if (card && S.phase === 'play' && S.turn === 0) {
+        playCard(0, { r: Number(card.getAttribute('data-r')), s: Number(card.getAttribute('data-s')) });
+      }
+    });
+
+    /* ---------- rules explainer (first time) ---------- */
+    function showRules() {
+      var p = document.createElement('div');
+      p.className = 'tnpanel';
+      p.style.cssText = 'position:fixed;inset:0;border-radius:0;z-index:50';
+      p.innerHTML = '<h4>قواعد الطرنيب</h4>' +
+        '<p>إنت وشريكك (قبالتك) ضد خصمين. كل واحد بياخد ١٣ كوتشة.<br>' +
+        'الطلب من ٧ لـ ١٣: بتقول هتاخد كام جولة مع شريكك.<br>' +
+        'أعلى طلب يبقى الحاكم، وهو اللي بيختار الطرنيب.<br>' +
+        'لازم تنزل من نفس نوع الورقة اللي اتلعبت؛ لو مش معاك تنزل أي حاجة.<br>' +
+        'الطرنيب بيكسب أي ورقة تانية.<br>' +
+        'لو الحاكم خد الطلبات اللي طلبها → فريقه ياخد النقاط، لو فشل → الخصم ياخدها.<br>' +
+        'كبو: لو الحاكم خد الـ ١٣ كلهم → ١٣ نقطة زيادة.<br>' +
+        'أول فريق يوصل ٤١ نقطة يكسب الماتش.</p>' +
+        '<button class="btn primary" id="tnRulesOk">تمام، يلا نلعب</button>';
+      root.appendChild(p);
+      p.querySelector('#tnRulesOk').addEventListener('click', function () {
+        try { localStorage.setItem('playbox.tarneeb.rules', '1'); } catch (e) {}
+        p.remove();
+      });
+    }
+
+    /* ---------- level chips ---------- */
+    var chips = document.createElement('div');
+    chips.className = 'levels';
+    chips.innerHTML = ['easy', 'mid', 'hard'].map(function (k) {
+      return '<button class="lvl' + (k === level ? ' on' : '') + '" data-lvl="' + k + '">' + LEVELS[k] + '</button>';
+    }).join('');
+    root.insertBefore(chips, root.firstChild);
+
+    this.unmount = function () {};
+    newMatch();
+    try { if (!localStorage.getItem('playbox.tarneeb.rules')) showRules(); } catch (e) { showRules(); }
+
+    /* test hook */
+    window.__pbTarneeb = {
+      state: function () { return S; },
+      legal: function (seat) { return legalCards(seat === undefined ? 0 : seat); },
+      bid: function (v) { doBid(0, v); },
+      trump: function (s) { chooseTrump(0, s); },
+      play: function (r, s) { return playCard(0, { r: r, s: s }); },
+      aiPlay: function (seat) { return aiPlay(seat); },
+      speed: function () { return { phase: S.phase, turn: S.turn, trick: S.trick.length }; }
+    };
+  },
+
+  unmount: function () { try { delete window.__pbTarneeb; } catch (e) {} }
+});
