@@ -1,4 +1,4 @@
-const CACHE = 'playbox-v2';
+const CACHE = 'playbox-v3';
 const ASSETS = [
   './', './index.html',
   './app.css', './fonts.css', './app.js',
@@ -43,6 +43,22 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match(request).then((hit) => hit || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  const fresh = /\.(js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+
+  if (fresh) {
+    // code and styles: network first, so updates land on the next open; cache keeps it working offline
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          return response;
+        })
+        .catch(() => caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
     );
     return;
   }
