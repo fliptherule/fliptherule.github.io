@@ -245,6 +245,7 @@ PlayBox.register({
       render();
       setTimeout(function () {
         api.end(S.roundWins[0], {
+          win: win,
           heading: win ? 'مبروك، كسبت!' : 'خسرت الماتش',
           label: 'جولات كسبتها',
           note: 'فريقك: ' + S.pts[0] + ' — الخصم: ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
