@@ -104,7 +104,25 @@ PlayBox.register({
     var SEEN_KEY = 'playbox.seen.quiz.v1';
     function seenLoad() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') || []; } catch (e) { return []; } }
     function seenSave(a) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(a)); } catch (e) {} }
+    function mulberry32(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        var t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
     function pickRound() {
+      var ch = window.PB_CHALLENGE;
+      if (ch && ch.seed) {                       // تحدي بلينك: نفس الأسئلة للطرفين بالبذرة
+        var rnd = mulberry32(ch.seed >>> 0);
+        var idx = BANK.map(function (_, i) { return i; });
+        for (var i = idx.length - 1; i > 0; i--) {
+          var j = Math.floor(rnd() * (i + 1));
+          var t2 = idx[i]; idx[i] = idx[j]; idx[j] = t2;
+        }
+        return idx.slice(0, Math.min(ch.n || ROUNDS, BANK.length)).map(function (i) { return BANK[i]; });
+      }
       var seen = seenLoad();
       var have = {};
       seen.forEach(function (k) { have[k] = 1; });
