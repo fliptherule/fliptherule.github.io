@@ -59,6 +59,7 @@
     s.coins = s.coins || 0;
     s.xp = s.xp || 0;
     s.recent = s.recent || [];
+    s.tx = s.tx || [];
     s.wins = s.wins || {};
     s.matches = s.matches || [];
     if (!s.player || typeof s.player !== 'object') {
@@ -124,17 +125,89 @@
     return String(Math.round(score)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
-  /* ---------------- guest vs account ---------------- */
-  function linkAccount(uid) {
-    if (!uid) return { ok: false, reason: 'no-uid' };
-    if (state.player.linkedTo === uid) return { ok: true, already: true };
-    state.player.linkedTo = uid;
-    state.player.accountId = uid;
-    state.player.kind = 'account';
-    state.player.linkedAt = Date.now();
-    save();
-    return { ok: true, already: false };
+  /* ---------------- guest vs account (atomic, retryable) ---------------- */
+  var LINK_RE = /^[A-Za-z0-9_-]{6,64}$/;
+  function txFind(id) {
+    for (var i = 0; i < state.tx.length; i++) if (state.tx[i].id === id) return state.tx[i];
+    return null;
   }
+  function mergeInto(target) {
+    // pure merge: keeps every result, never re-adds a reward
+    var out = JSON.parse(JSON.stringify(target));
+    out.bests = out.bests || {};
+    var k;
+    for (k in state.bests) {
+      if (!state.bests.hasOwnProperty(k)) continue;
+      var a = state.bests[k], b = out.bests[k];
+      if (!b || (a && a.v > b.v)) out.bests[k] = a;
+    }
+    out.wins = out.wins || {};
+    for (k in state.wins) if (state.wins.hasOwnProperty(k)) out.wins[k] = (out.wins[k] || 0) + state.wins[k];
+    out.plays = out.plays || {};
+    for (k in state.plays) if (state.plays.hasOwnProperty(k)) out.plays[k] = (out.plays[k] || 0) + state.plays[k];
+    out.matches = out.matches || [];
+    var seen = {};
+    out.matches.forEach(function (m) { if (m && m.id) seen[m.id] = 1; });
+    state.matches.forEach(function (m) { if (m && m.id && !seen[m.id]) { out.matches.push(m); seen[m.id] = 1; } });
+    out.matches.sort(function (x, y) { return (y.t || 0) - (x.t || 0); });
+    out.matches = out.matches.slice(0, 20);
+    out.total = (out.total || 0) + state.total;
+    // wallet is carried over, never doubled: take the larger balance
+    out.coins = Math.max(out.coins || 0, state.coins || 0);
+    out.xp = Math.max(out.xp || 0, state.xp || 0);
+    out.recent = (out.recent && out.recent.length) ? out.recent : state.recent;
+    out.day = out.day || state.day;
+    return out;
+  }
+  function linkGuestToAccount(opts) {
+    opts = opts || {};
+    var guestId = opts.guestId, accountId = opts.accountId;
+    if (!guestId || !accountId) return { ok: false, reason: 'missing-ids', retryable: false };
+    if (!LINK_RE.test(accountId)) return { ok: false, reason: 'bad-account-id', retryable: false };
+    // 1) the guest session must really be this guest
+    var currentGuest = state.player.guestId || (state.player.kind === 'guest' ? state.player.id : null);
+    if (!currentGuest || currentGuest !== guestId) {
+      return { ok: false, reason: 'guest-mismatch', retryable: false };
+    }
+    // 2) the target account must be the one we were asked to link
+    if (state.player.accountId && state.player.accountId !== accountId) {
+      return { ok: false, reason: 'already-linked-to-other-account', retryable: false };
+    }
+    // 3) one transaction per (guest, account) pair
+    var txId = 'link:' + guestId + ':' + accountId;
+    var prev = txFind(txId);
+    if (prev && prev.status === 'done') return { ok: true, already: true, txId: txId };
+
+    var snapshot = JSON.parse(JSON.stringify(state));
+    try {
+      if (!prev) { prev = { id: txId, kind: 'link', status: 'pending', at: Date.now() }; state.tx.push(prev); }
+      prev.status = 'pending';
+      var merged = mergeInto(snapshot);
+      merged.player = merged.player || {};
+      merged.player.guestId = guestId;
+      merged.player.accountId = accountId;
+      merged.player.id = accountId;          // account becomes the primary identity
+      merged.player.kind = 'account';
+      merged.player.linkedAt = Date.now();
+      merged.player.name = merged.player.name || state.player.name;
+      merged.player.avatar = merged.player.avatar || state.player.avatar;
+      merged.tx = snapshot.tx;
+      merged.tx.forEach(function (t) { if (t.id === txId) { t.status = 'done'; t.doneAt = Date.now(); } });
+      state = merged;
+      save();                                 // single atomic write
+      paintHeader();
+      return { ok: true, already: false, txId: txId };
+    } catch (e) {
+      state = snapshot;                       // roll back, keep the pending marker for a retry
+      var t2 = txFind(txId);
+      if (t2) { t2.status = 'failed'; t2.err = String(e && e.message || e); }
+      save();
+      return { ok: false, reason: 'write-failed', retryable: true, txId: txId };
+    }
+  }
+  window.PlayBox = window.PlayBox || {};
+  window.PlayBox.linkGuestToAccount = linkGuestToAccount;
+  window.PlayBox.guestId = function () { return state.player.guestId || (state.player.kind === 'guest' ? state.player.id : null); };
 
   /* ---------------- network state ---------------- */
   function paintNet() {
