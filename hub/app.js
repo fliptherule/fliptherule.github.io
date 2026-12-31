@@ -152,33 +152,73 @@
       '<span class="nm">' + g.title + '</span></button>';
   }
 
+  function playCount(id) { return (state.plays && state.plays[id]) || 0; }
+  function popularGames(n) {
+    var list = allGames().slice();
+    var any = list.some(function (g) { return playCount(g.id) > 0; });
+    if (any) {
+      list.sort(function (a, b) { return playCount(b.id) - playCount(a.id) || a.title.localeCompare(b.title); });
+    } else {
+      var order = ['g2048', 'ttt', 'chess', 'flip', 'quiz', 'memory', 'emoji', 'tarneeb', 'concan', 'baloot'];
+      list.sort(function (a, b) { return order.indexOf(a.id) - order.indexOf(b.id); });
+    }
+    return list.slice(0, n);
+  }
+  function suggestedGames(n) {
+    var recent = state.recent || [];
+    var fresh = allGames().filter(function (g) { return recent.indexOf(g.id) < 0 && bestOf(g.id) === null; });
+    var rest = allGames().filter(function (g) { return recent.indexOf(g.id) < 0 && bestOf(g.id) !== null; });
+    return fresh.concat(rest).slice(0, n);
+  }
+  function quickPick() {
+    var pool = (state.recent && state.recent.length) ? state.recent.slice(0, 4) : popularGames(4).map(function (g) { return g.id; });
+    return pool[Math.floor(Math.random() * pool.length)] || 'g2048';
+  }
+  function gcard(g) {
+    var m = meta(g);
+    var b = bestOf(g.id);
+    return '<div class="gcard"><span class="gic ' + m.tone + '">' + (ICONS[g.id] || ICONS.flip) + '</span>' +
+      '<span class="ginfo"><b>' + g.title + '</b><span>' + (g.line || 'لعبة سريعة') + '</span>' +
+      (b !== null ? '<span class="gbest">أفضل: ' + fmt(b, g) + '</span>' : '') + '</span>' +
+      '<button class="gplay" data-play="' + g.id + '">العب الآن</button></div>';
+  }
+
   /* ---------------- screens ---------------- */
   var view = document.getElementById('view');
 
   function screenHome() {
     var n = Math.min(3, state.day.n);
-    var html =
-      '<div class="daily">' +
+    var html = '';
+
+    html += '<div class="quickrow"><button class="qp" data-quick>▶ العب سريع</button></div>';
+
+    html += '<div class="daily">' +
         '<div class="k">تحدي اليومي</div>' +
         '<h3>أكمل ٣ ألعاب النهاردة وخد ٥٠ عملة</h3>' +
         '<p>' + (state.day.claimed ? 'خلصت التحدي ✓ استنى بكرة' : 'خلصت ' + n + ' من ٣') + '</p>' +
         '<button class="go" data-play="' + (state.recent[0] || 'g2048') + '">' + (state.day.claimed ? 'العب كمان' : 'ابدأ الآن') + ' ›</button>' +
-      '</div>' +
-      '<div class="sec"><h2>الألعاب الأكثر شعبية</h2><button data-tab-btn="games">الكل</button></div>' +
-      '<div class="tiles">' + tile(BY_ID['g2048'] || FLIP) + tile(BY_ID['ttt'] || FLIP) + tile(BY_ID['chess'] || FLIP) + '</div>';
+      '</div>';
 
     if (state.recent.length) {
-      html += '<div class="sec"><h2>تابع اللعب</h2></div><div class="rowlist">';
-      state.recent.slice(0, 5).forEach(function (id) {
-        var g = id === 'flip' ? FLIP : BY_ID[id];
-        if (!g) return;
-        var m = meta(g);
-        html += '<button class="rowcard" data-play="' + g.id + '">' +
-          '<span class="ic ' + m.tone + '">' + (ICONS[g.id] || ICONS.flip) + '</span>' +
-          '<span><b>' + g.title + '</b><span>' + (bestOf(g.id) !== null ? 'أفضل: ' + fmt(bestOf(g.id), g) : 'لسه ما لعبتش') + '</span></span>' +
-          '</button>';
-      });
-      html += '</div>';
+      var last = state.recent[0] === 'flip' ? FLIP : BY_ID[state.recent[0]];
+      if (last) {
+        var lm = meta(last);
+        html += '<div class="sec"><h2>كمّل اللي كنت بتلعبه</h2></div>' +
+          '<div class="cont"><span class="gic ' + lm.tone + '">' + (ICONS[last.id] || ICONS.flip) + '</span>' +
+          '<span class="ginfo"><b>' + last.title + '</b><span>' +
+          (bestOf(last.id) !== null ? 'أفضل نتيجة: ' + fmt(bestOf(last.id), last) : 'أول مرة تلعبها') +
+          '</span></span>' +
+          '<button data-play="' + last.id + '">كمّل ›</button></div>';
+      }
+    }
+
+    html += '<div class="sec"><h2>الأكثر لعبًا</h2><button data-tab-btn="games">الكل</button></div>' +
+      '<div class="tiles">' + popularGames(3).map(tile).join('') + '</div>';
+
+    var sug = suggestedGames(3);
+    if (sug.length) {
+      html += '<div class="sec"><h2>مقترحة ليك</h2></div>' +
+        '<div class="tiles">' + sug.map(tile).join('') + '</div>';
     }
 
     html += '<div class="sec"><h2>إحصائياتك</h2></div>' +
@@ -202,11 +242,11 @@
     cats.forEach(function (c) {
       html += '<button class="chip' + (c === catFilter ? ' on' : '') + '" data-cat="' + c + '">' + c + '</button>';
     });
-    html += '</div><div class="tiles" id="tilesGrid">';
+    html += '</div><div class="glist" id="tilesGrid">';
     allGames().forEach(function (g) {
       if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return;
       if (searchTerm && g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) < 0) return;
-      html += tile(g);
+      html += gcard(g);
     });
     html += '</div>';
     return html;
@@ -294,7 +334,7 @@
           grid.innerHTML = allGames().filter(function (g) {
             if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return false;
             return g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) >= 0;
-          }).map(tile).join('') || '<div class="empty" style="grid-column:1/-1">مفيش لعبة بالاسم ده</div>';
+          }).map(gcard).join('') || '<div class="empty">مفيش لعبة بالاسم ده</div>';
         });
       }
     }
@@ -518,6 +558,8 @@
   document.addEventListener('click', function (e) {
     var soon = e.target.closest('[data-soon]');
     if (soon) { toast(soon.getAttribute('data-soon')); return; }
+    var qp = e.target.closest('[data-quick]');
+    if (qp) { openGame(quickPick()); return; }
     var play = e.target.closest('[data-play]');
     if (play) { openGame(play.getAttribute('data-play')); return; }
     var tb = e.target.closest('[data-tab-btn]');
