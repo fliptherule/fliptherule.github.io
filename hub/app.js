@@ -270,7 +270,7 @@
     var fill = document.getElementById('xpFill');
     if (c) c.textContent = String(state.coins);
     if (lv) lv.textContent = 'Lv.' + level();
-    if (fill) fill.style.width = Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%';
+    if (fill) fill.style.width = (xpInLevel() === 0 ? 0 : Math.max(2, Math.floor((xpInLevel() / XP_PER_LEVEL) * 100))) + '%';
   }
 
 
@@ -474,7 +474,7 @@
           '<input id="nameInput" maxlength="14" value="' + state.player.name.replace(/"/g, '&quot;') + '" />' +
           '<button id="nameSave">حفظ</button><button id="nameCancel" class="ghostb">إلغاء</button>' +
         '</div>' +
-        '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
+        '<div class="xpbar"><i style="width:' + (xpInLevel() === 0 ? 0 : Math.max(2, Math.floor((xpInLevel() / XP_PER_LEVEL) * 100))) + '%"></i></div>' +
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' نقطة من ' + XP_PER_LEVEL + '</span></div>' +
         '<div class="kpis">' +
           '<div class="kpi"><b>' + state.total + '</b><small>ماتش</small></div>' +
