@@ -281,6 +281,11 @@ PlayBox.register({
 
     /* ---------- UI ---------- */
     root.innerHTML =
+      '<div class="levels" id="chMode">' +
+        '<button class="lvl on" data-mode="ai">مع الكمبيوتر</button>' +
+        '<button class="lvl" data-mode="online">مع صاحبك (لينك)</button>' +
+      '</div>' +
+      '<div id="chOn" style="display:none;margin-bottom:8px"></div>' +
       '<div class="levels" id="chLevels">' +
         '<button class="lvl" data-lvl="easy">مبتدئ</button>' +
         '<button class="lvl on" data-lvl="mid">متوسط</button>' +
@@ -301,6 +306,7 @@ PlayBox.register({
     var boardEl = root.querySelector('#chBoard');
     var promoEl = root.querySelector('#chPromo');
     var msgEl = root.querySelector('#chMsg');
+    var onEl = root.querySelector('#chOn');
     var winsEl = root.querySelector('#chWins');
     var lossEl = root.querySelector('#chLoss');
     var movesEl = root.querySelector('#chMoves');
@@ -335,10 +341,124 @@ PlayBox.register({
 
     function say(t) { msgEl.textContent = t; }
 
+    /* ---------------- لعب اتنين بلينك (غرفة على السيرفر) ---------------- */
+    var myColor = 'w', online = false, room = null, pollT = null, appliedN = 0;
+    function roomApi() { return window.PB_ROOM || null; }
+    function stat(t) { var el = root.querySelector('#chStat'); if (el) el.textContent = t; }
+
+    function showOnline() {
+      var R = roomApi(); if (!R || !room) return;
+      var link = R.link(room.code);
+      onEl.innerHTML =
+        '<div class="chcard" style="padding:10px 12px;margin:0">' +
+          '<div class="chlbl" style="margin:0 0 6px">غرفة ' + room.code + ' · إنت ' + (myColor === 'w' ? 'الأبيض' : 'الأسود') + '</div>' +
+          (room.side === 'w' ? '<input class="churl" readonly value="' + link + '" /><button class="btn accent" id="chShare" style="width:100%">ابعت اللينك لصاحبك</button>' : '') +
+          '<div class="chnote" id="chStat">' + (room.side === 'w' ? 'مستني صاحبك يدخل باللينك…' : 'إنت دخلت غرفة ' + room.code) + '</div>' +
+        '</div>';
+      onEl.style.display = 'block';
+      var sh = root.querySelector('#chShare');
+      if (sh) sh.addEventListener('click', function () { R.share(link); });
+    }
+
+    function makeRoom() {
+      var R = roomApi();
+      if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      var code = R.code();
+      var doc = { g: 'chess', kind: 'live', seed: 1, host: { id: R.me.id, name: R.me.name }, guest: null,
+        moves: [], turn: 'w', res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
+      R.put(code, doc).then(function (ok) {
+        if (!ok) { api.toast('مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+        online = true; myColor = 'w'; appliedN = 0;
+        room = { code: code, side: 'w', doc: doc };
+        showOnline(); reset(); poll();
+      });
+    }
+
+    function applyRemote(m) {
+      var opts = legal(S, S.turn).filter(function (x) { return x.from === m.f && x.to === m.t; });
+      var mv = m.p ? (opts.filter(function (x) { return x.promo === m.p; })[0] || opts[0]) : opts[0];
+      if (!mv) return;
+      S = apply(S, mv); lastMove = { from: mv.from, to: mv.to };
+      selected = -1; legalForSel = []; moveCount++;
+      paint();
+    }
+
+    function postMove(m) {
+      var R = roomApi(); if (!R || !online) return;
+      R.get(room.code).then(function (doc) {
+        if (!doc) return;
+        doc.moves = doc.moves || [];
+        doc.moves.push({ f: m.from, t: m.to, p: m.promo || null });
+        doc.turn = S.turn;
+        appliedN = doc.moves.length;
+        return R.put(room.code, doc);
+      });
+    }
+
+    function postRes(res) {
+      var R = roomApi(); if (!R || !online) return;
+      R.get(room.code).then(function (doc) {
+        if (!doc || doc.res) return;
+        doc.res = res;
+        return R.put(room.code, doc);
+      });
+    }
+
+    function poll() {
+      clearTimeout(pollT);
+      if (!online || !room) return;
+      var R = roomApi(); if (!R) return;
+      R.get(room.code).then(function (doc) {
+        if (!doc) { stat('الغرفة اتقفلت أو انتهت'); online = false; return; }
+        room.doc = doc;
+        if (doc.guest && doc.guest.name && myColor === 'w') stat('صاحبك ' + doc.guest.name + ' دخل الغرفة');
+        var mv = doc.moves || [];
+        if (mv.length > appliedN) {
+          for (var i = appliedN; i < mv.length; i++) applyRemote(mv[i]);
+          appliedN = mv.length;
+          afterMove();
+        }
+        if (doc.res && !over) { finishFromDoc(doc.res); return; }
+        pollT = setTimeout(poll, 1500);
+      }).catch(function () { pollT = setTimeout(poll, 3000); });
+    }
+
+    function finishFromDoc(res) {
+      over = true;
+      var win = res === myColor;
+      var heading = res === 'draw' ? 'تعادل' : (win ? 'كسبت صاحبك!' : 'خسرت من صاحبك');
+      setTimeout(function () {
+        api.end(stats.wins, { win: win, heading: heading, label: 'مرات فوزك', note: 'ماتش مع صاحبك · غرفة ' + room.code });
+      }, 400);
+    }
+
+    function startFromLink(L) {
+      var R = roomApi();
+      if (!R) return;
+      online = true; appliedN = 0;
+      room = { code: L.code, side: (L.doc.host && L.doc.host.id === R.me.id) ? 'w' : 'b', doc: L.doc };
+      myColor = room.side;
+      if (room.side === 'b' && !L.doc.guest) {
+        L.doc.guest = { id: R.me.id, name: R.me.name };
+        R.put(L.code, L.doc);
+      }
+      showOnline(); reset(); poll();
+    }
+
     function endGame(kind) {
       over = true;
       var score = stats.wins;
       var heading, note;
+      if (online && room) {
+        var res = kind === 'draw' ? 'draw' : (kind === 'win' ? myColor : (myColor === 'w' ? 'b' : 'w'));
+        postRes(res);
+        if (kind === 'win') { stats.wins++; saveStats(stats); score = stats.wins; heading = 'كسبت صاحبك!'; note = 'كش مات · غرفة ' + room.code; api.vibrate(40); }
+        else if (kind === 'loss') { stats.losses++; saveStats(stats); heading = 'خسرت من صاحبك'; note = 'كش مات · غرفة ' + room.code; }
+        else { stats.draws = (stats.draws || 0) + 1; saveStats(stats); heading = 'تعادل'; note = 'مفيش حركات قانونية · غرفة ' + room.code; }
+        winsEl.textContent = stats.wins; lossEl.textContent = stats.losses;
+        setTimeout(function () { api.end(score, { win: kind === 'win', heading: heading, label: 'مرات فوزك', note: note }); }, 500);
+        return;
+      }
       if (kind === 'win') {
         stats.wins++; saveStats(stats); score = stats.wins;
         heading = 'مبروك، كسبت!'; note = 'كش مات على الكمبيوتر · المستوى: ' + LEVELS[level];
@@ -362,10 +482,17 @@ PlayBox.register({
       var st = status(S);
       movesEl.textContent = String(Math.floor((64 - S.b.filter(Boolean).length) / 1));
       if (st === 'checkmate') {
+        if (online) { endGame(S.turn === myColor ? 'loss' : 'win'); return; }
         if (S.turn === 'w') endGame('loss'); else endGame('win');
         return;
       }
       if (st === 'stalemate') { endGame('draw'); return; }
+      if (online) {
+        say(S.turn === myColor
+          ? (st === 'check' ? 'كش عليك! دورك' : 'دورك')
+          : 'دور الخصم… لو التأخير زاد عن ثانيتين اضغط تحديث');
+        return;
+      }
       if (S.turn === 'b') {
         thinking = true;
         say(st === 'check' ? 'كش عليك! الكمبيوتر بيلعب…' : 'الكمبيوتر بيلعب…');
@@ -405,6 +532,7 @@ PlayBox.register({
       lastMove = { from: m.from, to: m.to };
       selected = -1; legalForSel = [];
       moveCount++;
+      if (online) postMove(m);
       afterMove();
       return true;
     }
@@ -427,11 +555,12 @@ PlayBox.register({
       lastMove = { from: m.from, to: m.to };
       selected = -1; legalForSel = [];
       moveCount++;
+      if (online) postMove(m);
       afterMove();
     });
 
     function onSquare(i) {
-      if (over || thinking || S.turn !== 'w' || promoEl.style.display !== 'none') return;
+      if (over || thinking || S.turn !== myColor || promoEl.style.display !== 'none') return;
       var p = S.b[i];
       if (selected >= 0) {
         if (i === selected) { selected = -1; legalForSel = []; paint(); return; }
@@ -439,7 +568,7 @@ PlayBox.register({
       }
       if (p && p.c === 'w') {
         selected = i;
-        legalForSel = legal(S, 'w').filter(function (m) { return m.from === i; });
+        legalForSel = legal(S, myColor).filter(function (m) { return m.from === i; });
         paint();
       } else {
         selected = -1; legalForSel = []; paint();
@@ -463,9 +592,9 @@ PlayBox.register({
       if (!c || dragFrom < 0) return;
       var to = Number(c.getAttribute('data-i'));
       if (to !== dragFrom) {
-        if (S.b[dragFrom] && S.b[dragFrom].c === 'w') {
+        if (S.b[dragFrom] && S.b[dragFrom].c === myColor) {
           selected = dragFrom;
-          legalForSel = legal(S, 'w').filter(function (m) { return m.from === dragFrom; });
+          legalForSel = legal(S, myColor).filter(function (m) { return m.from === dragFrom; });
         }
         if (legalForSel.some(function (m) { return m.to === to; })) tryMove(dragFrom, to);
         else { selected = -1; legalForSel = []; paint(); }
@@ -474,6 +603,17 @@ PlayBox.register({
     });
 
     root.addEventListener('click', function (e) {
+      var md = e.target.closest('[data-mode]');
+      if (md) {
+        var m = md.getAttribute('data-mode');
+        Array.prototype.forEach.call(root.querySelectorAll('#chMode .lvl'), function (x) { x.classList.toggle('on', x === md); });
+        if (m === 'ai') {
+          online = false; clearTimeout(pollT); room = null; myColor = 'w'; appliedN = 0;
+          onEl.style.display = 'none'; onEl.innerHTML = '';
+          reset();
+        } else { makeRoom(); }
+        return;
+      }
       var lv = e.target.closest('[data-lvl]');
       if (!lv) return;
       level = lv.getAttribute('data-lvl');
@@ -488,12 +628,19 @@ PlayBox.register({
       selected = -1; legalForSel = []; over = false; thinking = false; lastMove = null; moveCount = 0;
       promoEl.style.display = 'none';
       movesEl.textContent = '0';
-      say('إنت الأبيض · دورك');
+      say(online ? (myColor === 'w' ? 'إنت الأبيض · دورك' : 'إنت الأسود · مستني الخصم') : 'إنت الأبيض · دورك');
       paint();
     }
 
-    this.unmount = function () {};
+    this.unmount = function () { online = false; clearTimeout(pollT); };
     reset();
+
+    if (window.PB_LIVE && window.PB_LIVE.doc && window.PB_LIVE.doc.g === 'chess') {
+      var L0 = window.PB_LIVE; window.PB_LIVE = null;
+      var mBtn = root.querySelector('#chMode [data-mode="online"]');
+      if (mBtn) Array.prototype.forEach.call(root.querySelectorAll('#chMode .lvl'), function (x) { x.classList.toggle('on', x === mBtn); });
+      startFromLink(L0);
+    }
 
     /* test hook (used only by automated checks) */
     window.__pbChess = {
