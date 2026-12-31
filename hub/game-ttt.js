@@ -90,6 +90,7 @@ PlayBox.register({
         var score = wins * 2 + draws;
         setTimeout(function () {
           api.end(score, {
+            win: wins > 0,
             label: 'نتيجة الماتش',
             note: 'كسبت ' + wins + ' · تعادل ' + draws + ' · خسرت ' + losses + '. النقاط: كسب ٢، تعادل ١.'
           });
