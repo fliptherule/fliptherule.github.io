@@ -74,7 +74,7 @@ PlayBox.register({
     function cardHTML(c, extra) {
       var red = c.j ? true : SUITS[c.s].red;
       return '<div class="cccard ' + (red ? 'red ' : '') + (extra || '') + '" data-id="' + c.id + '">' +
-        '<span>' + rankTxt(c.r) + '</span>' + (c.j ? '<span style="font-size:11px">JOKER</span>' : suitSVG(c.s)) + '</div>';
+        '<span>' + rankTxt(c.r) + '</span>' + (c.j ? '<span style="font-size:13px">★</span>' : suitSVG(c.s)) + '</div>';
     }
     function cardValue(c) {
       if (c.j) return 15;
