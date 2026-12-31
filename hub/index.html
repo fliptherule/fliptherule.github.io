@@ -478,14 +478,16 @@
     if (c && (c.saveData || /(^|-)2g/.test(c.effectiveType || ''))) return;
     fetch('../game6.html', { cache: 'force-cache' }).catch(function () {});
   }
-  if ('requestIdleCallback' in window) requestIdleCallback(prefetchGame, { timeout: 4000 });
-  else setTimeout(prefetchGame, 3000);
-
-  /* service worker */
+  /* service worker, then cache the game for offline play */
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+      navigator.serviceWorker.register('./sw.js')
+        .then(function () { return navigator.serviceWorker.ready; })
+        .then(function () { setTimeout(prefetchGame, 800); })
+        .catch(function () { prefetchGame(); });
     });
+  } else {
+    setTimeout(prefetchGame, 3000);
   }
 
   /* deep link: #game/flip */
