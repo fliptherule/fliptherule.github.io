@@ -145,21 +145,15 @@
   }
   .tag.live{background:rgba(56,189,248,.9); color:#071b2a; border-color:transparent}
 
-  /* ---------- idea ---------- */
-  .idea{
-    margin-top:16px; display:flex; align-items:center; gap:12px;
-    padding:14px 15px; border-radius:var(--r);
-    border:1px dashed rgba(123,63,242,.5);
-    background:linear-gradient(180deg, rgba(123,63,242,.12), rgba(123,63,242,.04));
+  /* ---------- facts ---------- */
+  .facts{
+    display:flex; align-items:center; justify-content:center; gap:10px;
+    margin:22px 0 2px; font-size:11.5px; color:#8d78c0; font-weight:600;
   }
-  .idea .ic{
-    width:36px; height:36px; flex:0 0 auto; border-radius:11px; display:grid; place-items:center;
-    background:rgba(123,63,242,.22); border:1px solid rgba(123,63,242,.45); color:#c9a9ff; font-size:18px; font-weight:800;
-  }
-  .idea b{display:block; font-size:13.5px}
-  .idea p{margin:4px 0 0; font-size:11.5px; color:var(--muted2); line-height:1.55}
+  .facts i{width:3px; height:3px; border-radius:50%; background:#4a3a72; display:block}
 
-  footer{margin-top:26px; text-align:center; color:#6f5f96; font-size:11px; line-height:1.9}
+  .sr{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0}
+  footer{margin-top:22px; text-align:center; color:#6f5f96; font-size:11px; line-height:1.9}
   footer b{color:#8d78c0; font-weight:700}
 
   /* ---------- player ---------- */
@@ -212,6 +206,13 @@
   .sheet .row button{flex:1; padding:12px; border-radius:13px; font-weight:800; font-size:13.5px}
   .sheet .ghost{border:1px solid var(--line2); color:#cbb9f5; background:rgba(255,255,255,.03)}
   .sheet .main-b{background:linear-gradient(180deg,var(--cyan2),var(--cyan)); color:#04121d}
+  .offline{text-align:center; padding:24px; max-width:280px}
+  .offline b{display:block; font-size:15px; margin-bottom:6px}
+  .offline p{margin:0 0 14px; font-size:12.5px; color:var(--muted2); line-height:1.6}
+  .offline button{
+    border:1px solid rgba(56,189,248,.45); color:var(--cyan2); background:rgba(56,189,248,.1);
+    padding:10px 18px; border-radius:12px; font-weight:800; font-size:13px;
+  }
   @media (min-width:430px){
     .f-name{font-size:24px}
     .f-hero{grid-template-columns:1fr 120px}
@@ -240,6 +241,7 @@
 </header>
 
 <main>
+  <h1 class="sr">ساحة — ألعاب سريعة</h1>
   <p class="lede">ألعاب سريعة في مكان واحد. من غير حساب، ومن غير نت بعد أول فتح.</p>
 
   <button class="feature" id="featureCard" aria-label="العب FLIP THE RULE">
@@ -248,7 +250,7 @@
     </div>
     <div class="f-hero">
       <div class="f-body">
-        <h1 class="f-name">FLIP THE RULE</h1>
+        <div class="f-name">FLIP THE RULE</div>
         <p class="f-ar">عكس اللي شوفته</p>
         <p class="f-desc">لما تبقى فهمت القواعد، إحنا بنغيرها.</p>
       </div>
@@ -333,17 +335,12 @@
     </button>
   </div>
 
-  <section class="idea">
-    <div class="ic">؟</div>
-    <div>
-      <b>عندك فكرة لعبة؟</b>
-      <p>اكتبها هنا، وانسخها، وابعتلنا. أول الأفكار هيتبني عليها الألعاب الجاية.</p>
-    </div>
-  </section>
+  <div class="facts">
+    <span>من غير حساب</span><i></i><span>من غير إعلانات</span><i></i><span>تشتغل أوفلاين</span>
+  </div>
 
   <footer>
-    <b>ساحة</b> · نسخة تجريبية<br>
-    تشتغل من غير نت بعد أول فتح. من غير حساب ومن غير إعلانات.
+    <b>ساحة</b> · نسخة تجريبية
   </footer>
 </main>
 
@@ -397,6 +394,16 @@
     player.hidden = false;
     document.body.classList.add('locked');
     requestAnimationFrame(function () { player.classList.add('in'); });
+    if (loadTimer) clearTimeout(loadTimer);
+    loadTimer = setTimeout(function () {
+      if (pload.hidden || navigator.onLine) return;
+      pload.innerHTML = '<div class="offline"><b>محتاج نت أول مرة</b><p>اللعبة بتتحمّل مرة واحدة بس، وبعد كده تشتغل من غير نت.</p><button type="button" id="retryBtn">جرّب تاني</button></div>';
+      var rb = document.getElementById('retryBtn');
+      if (rb) rb.addEventListener('click', function () {
+        pload.innerHTML = SPINNER;
+        frame.setAttribute('src', frame.getAttribute('src'));
+      });
+    }, 9000);
     isOpen = true;
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
     if (location.hash !== '#game/' + id) history.pushState({ game: id }, '', '#game/' + id);
@@ -420,7 +427,13 @@
     pload.hidden = false;
     frame.setAttribute('src', frame.getAttribute('src'));
   });
-  frame.addEventListener('load', function () { pload.hidden = true; });
+  var loadTimer = null;
+  var SPINNER = pload.innerHTML;
+  frame.addEventListener('load', function () {
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+    pload.innerHTML = SPINNER;
+    pload.hidden = true;
+  });
   window.addEventListener('popstate', function () { if (isOpen) hidePlayer(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen) backToHub(); });
 
@@ -458,6 +471,15 @@
     deferred.userChoice.then(function () { deferred = null; installBtn.hidden = true; });
   });
   window.addEventListener('appinstalled', function () { installBtn.hidden = true; });
+
+  /* prefetch the game so it plays offline after the first visit */
+  function prefetchGame() {
+    var c = navigator.connection;
+    if (c && (c.saveData || /(^|-)2g/.test(c.effectiveType || ''))) return;
+    fetch('../game6.html', { cache: 'force-cache' }).catch(function () {});
+  }
+  if ('requestIdleCallback' in window) requestIdleCallback(prefetchGame, { timeout: 4000 });
+  else setTimeout(prefetchGame, 3000);
 
   /* service worker */
   if ('serviceWorker' in navigator) {
