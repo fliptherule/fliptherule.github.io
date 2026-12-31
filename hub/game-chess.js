@@ -353,7 +353,7 @@ PlayBox.register({
       winsEl.textContent = stats.wins;
       lossEl.textContent = stats.losses;
       setTimeout(function () {
-        api.end(score, { heading: heading, label: 'مرات فوزك', note: note });
+        api.end(score, { win: kind === 'win', heading: heading, label: 'مرات فوزك', note: note });
       }, 500);
     }
 
