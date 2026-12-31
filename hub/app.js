@@ -481,8 +481,9 @@
   }
 
   function closeGame() {
-    if (location.hash.indexOf('#/play/') === 0 && history.state && history.state.play) history.back();
-    else { closeGameSilent(); goTab(currentTab); }
+    closeGameSilent();
+    if (history.replaceState) history.replaceState(null, '', '#/' + currentTab);
+    route();
   }
   function closeGameSilent() {
     cleanup();
@@ -528,7 +529,7 @@
     if (tab) { goTab(tab.getAttribute('data-tab')); return; }
   });
   document.getElementById('pBack').addEventListener('click', closeGame);
-  window.addEventListener('popstate', function () { if (currentGame) closeGameSilent(); });
+  window.addEventListener('popstate', function () { if (currentGame) closeGameSilent(); route(); });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && currentGame) closeGame();
   });
