@@ -402,4 +402,5 @@ h1,h2,h3,h4,p{margin:0}
 .mrow .mpill.win{background:rgba(34,197,94,.18);color:#5BE38C}
 .mrow .mpill.lose{background:rgba(255,255,255,.09);color:#B9AEE0}
 
+.netbar{position:fixed;left:0;right:0;bottom:calc(var(--tab-h) + 8px);margin:0 12px;background:#7A1F1F;color:#FFE3E3;font-size:11.5px;line-height:1.6;padding:9px 12px;border-radius:12px;z-index:80;text-align:center}
 [hidden]{display:none!important}
