@@ -7,7 +7,7 @@
   var SKEY = 'playbox.v1';
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
-  var XP_PER_LEVEL = 700;
+  var XP_PER_LEVEL = 100;
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -1004,7 +1004,7 @@
     pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
     pEnd.innerHTML =
       '<div class="cup">' + ICONS.trophy + '</div>' +
-      '<div class="h">' + (opts.heading || (isRecord ? 'مبروك!' : 'خلصت!')) + '</div>' +
+      '<div class="h">' + (opts.heading || (opts.win === false ? 'خسرت المرة دي' : (opts.win === true || isRecord ? 'مبروك!' : 'خلصت!'))) + '</div>' +
       '<div class="lbl">' + (opts.label || 'نتيجتك') + '</div>' +
       '<div class="big">' + (opts.bigText || (fmt(score, g) + ((g.unit || 'نقطة') === 'نقطة' ? '<small>نقطة</small>' : ''))) + '</div>' +
       (isRecord ? '<div class="newrec">★ رقم قياسي جديد</div>' : '<div class="lbl" style="margin-top:8px">أفضل نتيجة: ' + fmt(bestOf(g.id), g) + '</div>') +
@@ -1012,7 +1012,7 @@
       (opts.note ? '<div class="note">' + opts.note + '</div>' : '') +
       (activeCh && activeCh.g === g.id ? chResultHTML(score) : '') +
       '<div class="acts">' +
-        '<button class="btn accent" id="endReplay">العب مرة أخرى</button>' +
+        '<button class="btn accent" id="endReplay">المستوى التالي · Lv.' + level() + ' ›</button>' +
         '<button class="btn ghost" id="endGames">العودة للرئيسية</button>' +
       '</div>';
     pEnd.hidden = false;
