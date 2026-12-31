@@ -31,11 +31,9 @@
     flip: { tone: 't-violet', cat: 'سرعة' },
     g2048: { tone: 't-amber', cat: 'ألغاز' },
     ttt: { tone: 't-blue', cat: 'ذكاء' },
-    snake: { tone: 't-green', cat: 'سرعة' },
     memory: { tone: 't-pink', cat: 'ذكاء' },
-    reaction: { tone: 't-cyan', cat: 'سرعة' },
-    tap: { tone: 't-indigo', cat: 'سرعة' },
     quiz: { tone: 't-red', cat: 'ألغاز' },
+    chess: { tone: 't-cyan', cat: 'ذكاء' },
     emoji: { tone: 't-blue', cat: 'ألغاز' }
   };
 
@@ -128,10 +126,8 @@
     flip: '<svg viewBox="0 0 32 32" fill="none"><path d="M9 10h14a5 5 0 0 1 5 5v2a4.5 4.5 0 0 1-8.2 2.8L18.5 18h-5l-1.3 1.8A4.5 4.5 0 0 1 4 17v-2a5 5 0 0 1 5-5z" fill="#fff" opacity=".95"/><rect x="8" y="13.4" width="2.4" height="6" rx="1.2" fill="#5B2BD6"/><rect x="6.2" y="15.2" width="6" height="2.4" rx="1.2" fill="#5B2BD6"/><circle cx="23" cy="15" r="1.7" fill="#F5A623"/><circle cx="26" cy="17.6" r="1.7" fill="#F5A623"/></svg>',
     g2048: '<svg viewBox="0 0 32 32" fill="none"><rect x="4" y="4" width="11" height="11" rx="3" fill="#fff" opacity=".95"/><rect x="17" y="4" width="11" height="11" rx="3" fill="#fff" opacity=".55"/><rect x="4" y="17" width="11" height="11" rx="3" fill="#fff" opacity=".55"/><rect x="17" y="17" width="11" height="11" rx="3" fill="#3B2500" opacity=".35"/></svg>',
     ttt: '<svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M11 7l8 8M19 7l-8 8"/><circle cx="21" cy="22" r="5"/><path d="M6 21h6M6 26h6" opacity=".45"/></svg>',
-    snake: '<svg viewBox="0 0 32 32" fill="none"><rect x="5" y="20" width="6" height="6" rx="2" fill="#fff"/><rect x="10" y="20" width="6" height="6" rx="2" fill="#fff" opacity=".85"/><rect x="15" y="15" width="6" height="6" rx="2" fill="#fff" opacity=".7"/><rect x="20" y="10" width="6" height="6" rx="2" fill="#fff" opacity=".55"/><circle cx="23" cy="13" r="1" fill="#22C55E"/><circle cx="7" cy="23" r="1" fill="#22C55E"/></svg>',
     memory: '<svg viewBox="0 0 32 32" fill="none"><rect x="6" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".55"/><rect x="17" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".95"/><path d="M21.5 14v4M19.5 16h4" stroke="#B0246C" stroke-width="2" stroke-linecap="round"/></svg>',
-    reaction: '<svg viewBox="0 0 32 32" fill="none"><path d="M18 5L10 18h5l-2 9 9-14h-5l1-8z" fill="#fff"/></svg>',
-    tap: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="9" stroke="#fff" stroke-width="2.4"/><circle cx="16" cy="16" r="3.4" fill="#fff"/><path d="M16 3v4M16 25v4M3 16h4M25 16h4" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    chess: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="9" r="4" fill="#fff"/><path d="M10 27c0-6 2.6-9 6-11 3.4 2 6 5 6 11z" fill="#fff"/><rect x="8" y="26" width="16" height="3" rx="1.5" fill="#fff" opacity=".8"/></svg>',
     quiz: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" stroke="#fff" stroke-width="2.4" opacity=".5"/><path d="M13 12.5a3.2 3.2 0 1 1 4.6 3c-.9.6-1.6 1.2-1.6 2.3v.7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="22" r="1.6" fill="#fff"/></svg>',
     emoji: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" fill="#fff" opacity=".95"/><circle cx="12.5" cy="13.5" r="1.8" fill="#1B1147"/><circle cx="19.5" cy="13.5" r="1.8" fill="#1B1147"/><path d="M11.5 19.5q4.5 4 9 0" stroke="#1B1147" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
     trophy: '<svg viewBox="0 0 48 48" fill="none"><path d="M16 8h16v9a8 8 0 0 1-16 0z" fill="#F5A623"/><path d="M16 10h-4a5 5 0 0 0 5 5M32 10h4a5 5 0 0 1-5 5" stroke="#F5A623" stroke-width="2.6" stroke-linecap="round"/><path d="M24 25v6M18 36h12M20 31h8l1 5H19z" stroke="#F5A623" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -163,7 +159,7 @@
         '<button class="go" data-play="' + (state.recent[0] || 'g2048') + '">' + (state.day.claimed ? 'العب كمان' : 'ابدأ الآن') + ' ›</button>' +
       '</div>' +
       '<div class="sec"><h2>الألعاب الأكثر شعبية</h2><button data-tab-btn="games">الكل</button></div>' +
-      '<div class="tiles">' + tile(BY_ID['g2048'] || FLIP) + tile(BY_ID['ttt'] || FLIP) + tile(BY_ID['snake'] || FLIP) + '</div>';
+      '<div class="tiles">' + tile(BY_ID['g2048'] || FLIP) + tile(BY_ID['ttt'] || FLIP) + tile(BY_ID['chess'] || FLIP) + '</div>';
 
     if (state.recent.length) {
       html += '<div class="sec"><h2>تابع اللعب</h2></div><div class="rowlist">';
@@ -455,9 +451,9 @@
     pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
     pEnd.innerHTML =
       '<div class="cup">' + ICONS.trophy + '</div>' +
-      '<div class="h">' + (isRecord ? 'مبروك!' : 'خلصت!') + '</div>' +
+      '<div class="h">' + (opts.heading || (isRecord ? 'مبروك!' : 'خلصت!')) + '</div>' +
       '<div class="lbl">' + (opts.label || 'نتيجتك') + '</div>' +
-      '<div class="big">' + fmt(score, g) + ((g.unit || 'نقطة') === 'نقطة' ? '<small>نقطة</small>' : '') + '</div>' +
+      '<div class="big">' + (opts.bigText || (fmt(score, g) + ((g.unit || 'نقطة') === 'نقطة' ? '<small>نقطة</small>' : ''))) + '</div>' +
       (isRecord ? '<div class="newrec">★ رقم قياسي جديد</div>' : '<div class="lbl" style="margin-top:8px">أفضل نتيجة: ' + fmt(bestOf(g.id), g) + '</div>') +
       '<div class="rewards"><span class="rw c">★ +' + coins + ' عملة</span><span class="rw x">⚡ +' + xp + ' XP</span></div>' +
       (opts.note ? '<div class="note">' + opts.note + '</div>' : '') +
