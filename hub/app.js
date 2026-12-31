@@ -173,16 +173,25 @@
     if (state.player.accountId && state.player.accountId !== accountId) {
       return { ok: false, reason: 'already-linked-to-other-account', retryable: false };
     }
-    // 3) one transaction per (guest, account) pair
+    // 3) exactly one transaction per (guest, account) pair
     var txId = 'link:' + guestId + ':' + accountId;
     var prev = txFind(txId);
     if (prev && prev.status === 'done') return { ok: true, already: true, txId: txId };
 
     var snapshot = JSON.parse(JSON.stringify(state));
     try {
-      if (!prev) { prev = { id: txId, kind: 'link', status: 'pending', at: Date.now() }; state.tx.push(prev); }
-      prev.status = 'pending';
-      var merged = mergeInto(snapshot);
+      var entry = prev || { id: txId, kind: 'link', at: Date.now() };
+      entry.status = 'pending';
+      entry.at = entry.at || Date.now();
+      entry.tries = (entry.tries || 0) + 1;
+      if (!prev) state.tx.push(entry);
+
+      // base = the account's own state when we have one, else the guest state itself
+      var merged = opts.accountState ? mergeInto(opts.accountState) : JSON.parse(JSON.stringify(state));
+
+      merged.tx = JSON.parse(JSON.stringify(state.tx));
+      merged.tx.forEach(function (t) { if (t.id === txId) { t.status = 'done'; t.doneAt = Date.now(); } });
+
       merged.player = merged.player || {};
       merged.player.guestId = guestId;
       merged.player.accountId = accountId;
@@ -191,16 +200,15 @@
       merged.player.linkedAt = Date.now();
       merged.player.name = merged.player.name || state.player.name;
       merged.player.avatar = merged.player.avatar || state.player.avatar;
-      merged.tx = snapshot.tx;
-      merged.tx.forEach(function (t) { if (t.id === txId) { t.status = 'done'; t.doneAt = Date.now(); } });
+
       state = merged;
-      save();                                 // single atomic write
+      save();                                 // one atomic write
       paintHeader();
       return { ok: true, already: false, txId: txId };
     } catch (e) {
-      state = snapshot;                       // roll back, keep the pending marker for a retry
+      state = snapshot;                       // roll back; the pending marker stays for a retry
       var t2 = txFind(txId);
-      if (t2) { t2.status = 'failed'; t2.err = String(e && e.message || e); }
+      if (t2) { t2.status = 'failed'; t2.err = String((e && e.message) || e); }
       save();
       return { ok: false, reason: 'write-failed', retryable: true, txId: txId };
     }
