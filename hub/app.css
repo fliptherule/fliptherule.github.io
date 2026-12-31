@@ -269,7 +269,7 @@ h1,h2,h3,h4,p{margin:0}
 .v512{background:#3B82F6;font-size:17px}.v1024{background:#06B6D4;font-size:15px}
 .v2048{background:#22C55E;color:#062B16;font-size:15px}
 .vbig{background:var(--accent);color:#3B2500;font-size:15px}
-.pad{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,50px);gap:8px;justify-content:center;margin-top:14px}
+.pad{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,50px);gap:8px;justify-content:center;margin-top:14px;direction:ltr}
 .pad button{background:rgba(255,255,255,.09);border:1px solid var(--line-2);border-radius:13px;display:grid;place-items:center;color:#E4DCFF}
 .pad button:active{background:rgba(255,255,255,.2)}
 .pad svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
