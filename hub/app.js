@@ -36,7 +36,8 @@
     chess: { tone: 't-cyan', cat: 'ذكاء' },
     emoji: { tone: 't-blue', cat: 'ألغاز' },
     tarneeb: { tone: 't-violet', cat: 'ذكاء' },
-    concan: { tone: 't-pink', cat: 'ذكاء' }
+    concan: { tone: 't-pink', cat: 'ذكاء' },
+    baloot: { tone: 't-amber', cat: 'ذكاء' }
   };
 
   /* ---------------- storage ---------------- */
@@ -131,6 +132,7 @@
     memory: '<svg viewBox="0 0 32 32" fill="none"><rect x="6" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".55"/><rect x="17" y="8" width="9" height="16" rx="3" fill="#fff" opacity=".95"/><path d="M21.5 14v4M19.5 16h4" stroke="#B0246C" stroke-width="2" stroke-linecap="round"/></svg>',
     tarneeb: '<svg viewBox="0 0 32 32" fill="none"><rect x="7" y="6" width="13" height="18" rx="3" fill="#fff" opacity=".55" transform="rotate(-10 13 15)"/><rect x="12" y="8" width="13" height="18" rx="3" fill="#fff"/><path d="M18.5 13c1.6 2.1 3 2.9 3 4.3a1.7 1.7 0 0 1-2.5 1.4l.3 2h-1.6l.3-2a1.7 1.7 0 0 1-2.5-1.4c0-1.4 1.4-2.2 3-4.3z" fill="#7357E8"/></svg>',
     concan: '<svg viewBox="0 0 32 32" fill="none"><rect x="5" y="8" width="12" height="17" rx="3" fill="#fff" opacity=".5" transform="rotate(-8 11 16)"/><rect x="10" y="6" width="13" height="18" rx="3" fill="#fff"/><path d="M16.5 11l1.6 3.2 3.5.5-2.5 2.4.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.4 3.5-.5z" fill="#B0246C"/></svg>',
+    baloot: '<svg viewBox="0 0 32 32" fill="none"><rect x="9" y="6" width="14" height="19" rx="3" fill="#fff"/><path d="M16 10.5c1.9 2.6 3.6 3.6 3.6 5.3a2.1 2.1 0 0 1-3 1.7l.4 2.5h-2l.4-2.5a2.1 2.1 0 0 1-3-1.7c0-1.7 1.7-2.7 3.6-5.3z" fill="#C21C5B"/></svg>',
     chess: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="8.2" r="4.2" fill="#fff"/><path d="M12 13.2h8l-1.2 3.6h-5.6z" fill="#fff"/><path d="M13.2 16.8h5.6L22.5 25h-13z" fill="#fff"/><rect x="7.5" y="25.2" width="17" height="3.2" rx="1.6" fill="#fff"/></svg>',
     quiz: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" stroke="#fff" stroke-width="2.4" opacity=".5"/><path d="M13 12.5a3.2 3.2 0 1 1 4.6 3c-.9.6-1.6 1.2-1.6 2.3v.7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="22" r="1.6" fill="#fff"/></svg>',
     emoji: '<svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" fill="#fff" opacity=".95"/><circle cx="12.5" cy="13.5" r="1.8" fill="#1B1147"/><circle cx="19.5" cy="13.5" r="1.8" fill="#1B1147"/><path d="M11.5 19.5q4.5 4 9 0" stroke="#1B1147" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
