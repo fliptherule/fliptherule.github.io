@@ -426,6 +426,28 @@ PlayBox.register({
       }
     });
 
+
+    function showRules() {
+      var p = document.createElement('div');
+      p.className = 'ccpanel';
+      p.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(18,12,36,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px;text-align:center';
+      p.innerHTML = '<h4 style="margin:0;color:#fff;font-size:16px">قواعد الكونكان</h4>' +
+        '<p style="margin:0;font-size:12.5px;line-height:1.9;color:#C9C1E6">٤ لاعبين: إنت وشريكك (قبالك) ضد خصمين.<br>' +
+        'كوتشينتين + ٢ جوكر، كل واحد ١١ كارت.<br>' +
+        'في دورك: اسحب من الكومة أو خد آخر كارت مرمي، وبعدين ارمي كارت.<br>' +
+        'المجموعات: طقم (٣+ من نفس الرقم بأنواع مختلفة) أو سلسلة (٣+ ورا بعض من نفس النوع). الجوكر بيلعب بدل أي كارت.<br>' +
+        'الفتح: أول مرة لازم تنزّل ٣ مجموعات على الأقل.<br>' +
+        'بعد ما تفتح، تقدر تنزّل كروت على مجموعات أي حد.<br>' +
+        'أول واحد يخلص كروته بيقفل الجولة، والباقي بياخدوا نقط على اللي في إيدهم (A=11، الصور=10، الجوكر=15).<br>' +
+        'اللي يوصّل ٥٠٠ نقطة يخسر، والفريق التاني يكسب.</p>' +
+        '<button class="btn primary" id="ccRulesOk">تمام، يلا نلعب</button>';
+      root.appendChild(p);
+      p.querySelector('#ccRulesOk').addEventListener('click', function () {
+        try { localStorage.setItem('playbox.concan.rules', '1'); } catch (e) {}
+        p.remove();
+      });
+    }
+
     var chips = document.createElement('div');
     chips.className = 'levels';
     chips.innerHTML = ['easy', 'mid', 'hard'].map(function (k) {
@@ -435,6 +457,7 @@ PlayBox.register({
 
     this.unmount = function () {};
     newMatch();
+    try { if (!localStorage.getItem('playbox.concan.rules')) showRules(); } catch (e) { showRules(); }
 
     window.__pbConcan = {
       state: function () { return S; },
