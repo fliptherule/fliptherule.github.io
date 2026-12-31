@@ -94,6 +94,7 @@ PlayBox.register({
             var score = Math.max(50, 1000 - moves * 25 - secs * 8);
             setTimeout(function () {
               api.end(score, {
+                win: true,
                 label: 'خلصت',
                 note: 'الوقت ' + secs + ' ثانية · الحركات ' + moves + '.'
               });
