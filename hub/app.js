@@ -597,6 +597,8 @@
         sub = 'العب نفس الـ' + activeCh.n + ' أسئلة بالظبط وشوف مين كسب.';
       } else if (activeCh.myScore !== null) {
         head = 'مستني صاحبك'; sub = 'نتيجتك اتسجلت (' + activeCh.myScore + '). أول ما صاحبك يلعب هتشوف نتيجته هنا.';
+      } else if (activeCh.isHost) {
+        head = 'غرفتك جاهزة'; sub = 'ابعت اللينك لصاحبك — أول ما يلعب هتشوف نتيجته هنا.';
       } else {
         head = 'تحدي من ' + activeCh.by; sub = 'نفس الـ' + activeCh.n + ' أسئلة بالظبط للطرفين.';
       }
