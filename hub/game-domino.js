@@ -65,7 +65,7 @@ PlayBox.register({
           if (v > best) { best = v; bestSeat = s; }
         }
       }
-      S.turn = bestSeat;
+      S.turn = online ? 0 : bestSeat;   // في الغرفة صاحب الغرفة بيبدأ
       S.mustStart = true;
       pendingSide = null;
     }
