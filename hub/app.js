@@ -966,6 +966,7 @@
     }
     return '<div class="chshare">' + cmp +
       '<div class="chlbl">ابعت نتيجتك لصاحبك</div>' +
+      '<input class="churl" id="chUrl" readonly value="' + link.replace(/"/g, '&quot;') + '" />' +
       '<button class="btn accent" id="chSend">ابعت لينك نتيجتي</button>' +
       '<div class="chnote">الرقم في اللينك مش موثّق من سيرفر.</div></div>';
   }
