@@ -62,7 +62,7 @@
     s.wins = s.wins || {};
     s.matches = s.matches || [];
     if (!s.player || typeof s.player !== 'object') {
-      s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), name: 'ضيف', avatar: '', since: Date.now() };
+      s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), kind: 'guest', name: 'ضيف', avatar: '', since: Date.now(), linkedTo: null };
     }
     if (!s.player.name) s.player.name = 'ضيف';
     s.day = s.day || { d: todayKey(), n: 0, claimed: false };
@@ -123,6 +123,36 @@
     if (unit === 'حركة') return score + ' حركة';
     return String(Math.round(score)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
+
+  /* ---------------- guest vs account ---------------- */
+  function linkAccount(uid) {
+    if (!uid) return { ok: false, reason: 'no-uid' };
+    if (state.player.linkedTo === uid) return { ok: true, already: true };
+    state.player.linkedTo = uid;
+    state.player.accountId = uid;
+    state.player.kind = 'account';
+    state.player.linkedAt = Date.now();
+    save();
+    return { ok: true, already: false };
+  }
+
+  /* ---------------- network state ---------------- */
+  function paintNet() {
+    var el = document.getElementById('netbar');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'netbar';
+      el.className = 'netbar';
+      document.body.appendChild(el);
+    }
+    if (navigator.onLine) { el.hidden = true; }
+    else {
+      el.hidden = false;
+      el.textContent = 'مفيش نت — الألعاب شغالة عادي، والترتيب واللعب مع الأصدقاء بيستنوا لحد ما النت يرجع.';
+    }
+  }
+  window.addEventListener('online', function () { paintNet(); toast('النت رجع ✓'); });
+  window.addEventListener('offline', function () { paintNet(); });
 
   /* ---------------- toast ---------------- */
   var toastEl = document.getElementById('toast');
@@ -360,6 +390,7 @@
           '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
           '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب ليها رقم</small></div>' +
         '</div>' +
+        '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب دائم' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
       '</div>' +
       '<div class="sec"><h2>آخر الماتشات</h2><span style="font-size:11.5px;color:var(--muted-2)">آخر ٨</span></div>' +
@@ -602,7 +633,7 @@
     var isRecord = (score === 0 && !g.lowerIsBetter && hadBest) ? false : recordBest(g.id, score, !!g.lowerIsBetter);
     var didWin = !!opts.win;
     if (didWin) state.wins[g.id] = (state.wins[g.id] || 0) + 1;
-    state.matches.unshift({ g: g.id, s: score, w: didWin ? 1 : 0, t: Date.now() });
+    state.matches.unshift({ id: state.player.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), g: g.id, s: score, w: didWin ? 1 : 0, t: Date.now() });
     state.matches = state.matches.slice(0, 20);
     var coins = 5 + (isRecord ? 10 : 0);
     var xp = 10 + (isRecord ? 15 : 0);
