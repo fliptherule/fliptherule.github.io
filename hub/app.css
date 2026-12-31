@@ -374,4 +374,5 @@ h1,h2,h3,h4,p{margin:0}
 .gcard .ginfo .gbest{color:var(--accent);font-weight:700}
 .gcard .gplay{flex:0 0 auto;border:0;border-radius:11px;padding:9px 12px;font:inherit;font-size:12px;font-weight:800;background:var(--accent);color:#221838}
 
+.devnote{font-size:11px;color:var(--muted-2);line-height:1.6;margin:10px 2px 0}
 [hidden]{display:none!important}
