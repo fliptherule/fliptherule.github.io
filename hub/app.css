@@ -453,4 +453,5 @@ h1,h2,h3,h4,p{margin:0}
 .chcmp div span{display:block;font-size:16px;font-weight:800}
 .chcmp .chwin{background:rgba(255,181,71,.20);color:#FFD79A;font-size:12px;font-weight:800;min-width:0}
 
+.churl{width:100%;box-sizing:border-box;margin-bottom:8px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#DCD3FF;font-size:10px;padding:8px;direction:ltr;text-align:left}
 [hidden]{display:none!important}
