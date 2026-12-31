@@ -480,132 +480,202 @@
       .catch(function () { serverState.ok = false; serverState.err = 'السيرفر مش راد'; render('friends'); });
   }
 
-  /* ---------------- تحدي بلينك ---------------- */
+  /* ---------------- تحدي صاحبك (غرفة على السيرفر) ---------------- */
+  var ROOM_NS = 'https://mantledb.sh/v2/playbox-hub/';
+  var ROOM_TTL = 24 * 60 * 60 * 1000;
   var activeCh = null;
+  var roomErr = '';
+  var roomLoading = false;
 
-  function b64enc(o) {
-    var str = JSON.stringify(o);
-    return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function roomCode() {
+    var A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', out = '';
+    for (var i = 0; i < 6; i++) out += A[Math.floor(Math.random() * A.length)];
+    return out;
   }
-  function b64dec(t) {
-    try {
-      var str = t.replace(/-/g, '+').replace(/_/g, '/');
-      while (str.length % 4) str += '=';
-      return JSON.parse(decodeURIComponent(escape(atob(str))));
-    } catch (e) { return null; }
+  function roomGet(code) {
+    return fetch(ROOM_NS + 'room-' + code + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
   }
-  function challengeLink(g, seed, by) {
-    return location.origin + location.pathname + '?ch=' + b64enc({ g: g, s: seed, n: 10, by: by || state.player.name });
+  function roomPut(code, doc) {
+    return fetch(ROOM_NS + 'room-' + code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })
+      .then(function (r) { return r.ok; })
+      .catch(function () { return false; });
   }
-  function resultLink(ch, score) {
-    return location.origin + location.pathname + '?rs=' + b64enc({ g: ch.g, s: ch.seed, n: ch.n, by: state.player.name, sc: score, b: ch.by, ts: Date.now() });
+  function roomDel(code) {
+    try { fetch(ROOM_NS + 'room-' + code, { method: 'DELETE' }).catch(function () {}); } catch (e) {}
   }
-  function parseChallenge() {
-    var p;
-    try { p = new URLSearchParams(location.search); } catch (e) { return; }
-    var ch = p.get('ch'), rs = p.get('rs');
-    if (ch) {
-      var o = b64dec(ch);
-      if (o && o.g && o.s) { activeCh = { g: o.g, seed: o.s, n: o.n || 10, by: o.by || 'صاحبك', mode: 'play' }; return; }
-    }
-    if (rs) {
-      var r = b64dec(rs);
-      if (r && r.g && r.s) { activeCh = { g: r.g, seed: r.s, n: r.n || 10, by: r.b || 'صاحبك', mode: 'compare', theirs: r.sc, who: r.by }; return; }
-    }
-  }
+  function challengeLink(code) { return location.origin + location.pathname + '?ch=' + code; }
   function gameName(id) { var g = id === 'flip' ? FLIP : BY_ID[id]; return g ? g.title : id; }
+
+  function applyRoom(code, doc) {
+    if (!doc || !doc.g || !doc.seed) return null;
+    if (doc.exp && Date.now() > doc.exp) { roomDel(code); return null; }
+    var isHost = !!(doc.host && doc.host.id === state.player.id);
+    var other = isHost ? doc.guest : doc.host;
+    var mine = isHost ? doc.host : doc.guest;
+    return {
+      code: code, g: doc.g, seed: doc.seed, n: doc.n || 10,
+      by: (isHost ? (doc.guest && doc.guest.name) : (doc.host && doc.host.name)) || 'صاحبك',
+      hostName: (doc.host && doc.host.name) || '',
+      isHost: isHost,
+      theirs: other && typeof other.score === 'number' ? other.score : null,
+      myScore: mine && typeof mine.score === 'number' ? mine.score : null,
+      exp: doc.exp
+    };
+  }
+
   function makeChallenge(gid) {
-    var seed = Math.floor(Math.random() * 2147483647);
-    var link = challengeLink(gid, seed);
-    state.rooms.unshift({ g: gid, s: seed, link: link, at: Date.now(), done: 0 });
-    state.rooms = state.rooms.slice(0, 10);
-    save();
-    return link;
+    var code = roomCode();
+    var doc = {
+      g: gid, seed: Math.floor(Math.random() * 2147483647), n: 10,
+      host: { id: state.player.id, name: state.player.name, score: null },
+      guest: null, created: Date.now(), exp: Date.now() + ROOM_TTL, v: 1
+    };
+    return roomPut(code, doc).then(function (ok) {
+      if (!ok) return { ok: false, msg: 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني' };
+      state.rooms.unshift({ code: code, g: gid, at: Date.now() });
+      state.rooms = state.rooms.slice(0, 10);
+      save();
+      return { ok: true, code: code, link: challengeLink(code) };
+    });
   }
-  function copyText(txt, okMsg) {
-    if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(txt).then(function () { toast(okMsg || 'اتنسخ'); }).catch(function () { toast(txt); });
-      return;
-    }
-    toast(txt);
+
+  function loadRoomByCode(code) {
+    roomLoading = true; roomErr = '';
+    if (currentTab === 'friends') render('friends');
+    roomGet(code).then(function (doc) {
+      roomLoading = false;
+      if (!doc) { roomErr = 'الغرفة مش موجودة أو انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
+      activeCh = applyRoom(code, doc);
+      if (!activeCh) { roomErr = 'الغرفة انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
+      activeCh.mode = activeCh.theirs === null ? 'waiting' : 'compare';
+      if (currentTab === 'friends') render('friends');
+    });
   }
+  function loadRoomFromUrl() {
+    var code = null;
+    try { code = new URLSearchParams(location.search).get('ch'); } catch (e) {}
+    if (!code) return;
+    code = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (code.length < 4) return;
+    loadRoomByCode(code);
+  }
+
+  function postResult(score) {
+    if (!activeCh) return Promise.resolve(false);
+    return roomGet(activeCh.code).then(function (doc) {
+      if (!doc) return false;
+      var me = { id: state.player.id, name: state.player.name, score: score, at: Date.now() };
+      if (doc.host && doc.host.id === state.player.id) doc.host = me;
+      else if (!doc.guest || doc.guest.id === state.player.id) doc.guest = me;
+      else return false;
+      return roomPut(activeCh.code, doc);
+    });
+  }
+
   function shareLink(link) {
     var txt = 'تحدي على PlayBox — العب نفس الأسئلة: ' + link;
-    if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); }
-    else copyText(txt, 'لينك التحدي اتنسخ');
+    if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
+    if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('لينك التحدي اتنسخ'); }).catch(function () { toast(txt); }); return; }
+    toast(txt);
   }
 
   function screenFriends() {
     var html = '<h1 class="screen-title">لعب جماعي</h1>';
 
-    if (activeCh) {
-      var mine = state.player.name;
-      html += '<div class="chcard">' +
-        '<div class="chk">تحدي بلينك</div>' +
-        '<h3>' + (activeCh.mode === 'compare' ? (activeCh.by + ' جاب ' + activeCh.theirs + ' نقطة') : ('تحدي من ' + activeCh.by)) + '</h3>' +
-        '<p>' + gameName(activeCh.g) + ' · نفس الـ' + activeCh.n + ' أسئلة بالظبط للطرفين.</p>' +
-        '<button class="btn accent" id="chPlay">ابدأ التحدي</button>' +
-        '</div>';
+    if (roomLoading) {
+      html += '<div class="chcard"><div class="chk">تحدي صاحبك</div><h3>بجيب الغرفة…</h3></div>';
+    } else if (roomErr) {
+      html += '<div class="chcard"><div class="chk">تحدي صاحبك</div><h3>مش لاقي الغرفة</h3><p>' + roomErr + '</p></div>';
+    } else if (activeCh) {
+      var head, sub;
+      if (activeCh.myScore !== null && activeCh.theirs !== null) {
+        head = 'النتيجة بينكم'; sub = '';
+      } else if (activeCh.theirs !== null) {
+        head = activeCh.by + ' جاب ' + activeCh.theirs + ' نقطة';
+        sub = 'العب نفس الـ' + activeCh.n + ' أسئلة بالظبط وشوف مين كسب.';
+      } else if (activeCh.myScore !== null) {
+        head = 'مستني صاحبك'; sub = 'نتيجتك اتسجلت (' + activeCh.myScore + '). أول ما صاحبك يلعب هتشوف نتيجته هنا.';
+      } else {
+        head = 'تحدي من ' + activeCh.by; sub = 'نفس الـ' + activeCh.n + ' أسئلة بالظبط للطرفين.';
+      }
+      html += '<div class="chcard"><div class="chk">' + gameName(activeCh.g) + ' · غرفة ' + activeCh.code + '</div>' +
+        '<h3>' + head + '</h3>' + (sub ? '<p>' + sub + '</p>' : '');
+      if (activeCh.myScore !== null && activeCh.theirs !== null) {
+        var d = activeCh.myScore - activeCh.theirs;
+        html += '<div class="chcmp">' +
+          '<div><b>إنت</b><span>' + activeCh.myScore + '</span></div>' +
+          '<div><b>' + activeCh.by + '</b><span>' + activeCh.theirs + '</span></div>' +
+          '<div class="chwin">' + (d > 0 ? ('كسبت بفرق ' + d) : d < 0 ? ('خسرت بفرق ' + Math.abs(d)) : 'تعادل') + '</div></div>';
+      }
+      html += (activeCh.myScore === null
+          ? '<button class="btn accent" id="chPlay">ابدأ التحدي</button>'
+          : '<button class="btn ghost" id="chPlay">العب تاني</button>') +
+        '<input class="churl" readonly value="' + challengeLink(activeCh.code).replace(/"/g, '&quot;') + '" />' +
+        '<button class="btn accent" id="chShare">ابعت اللينك على واتساب</button></div>';
     }
 
     html += '<div class="sec"><h2>اعمل تحدي جديد</h2></div>' +
-      '<div class="srvnote">بتختار لعبة، البلاي بوكس بتعمل لينك فيه بذرة ثابتة — اللي يفتح اللينك ياخد نفس الأسئلة بالترتيب نفسه. من غير حساب ومن غير سيرفر.</div>' +
+      '<div class="srvnote">بتختار لعبة، البلاي بوكس بتعمل غرفة على السيرفر فيها بذرة ثابتة — اللي يفتح اللينك ياخد نفس الأسئلة بالترتيب نفسه، ونتيجته بتتخزن في نفس الغرفة. الغرفة بتقعد ٢٤ ساعة وبعدها بتتمسح.</div>' +
       '<div class="chrow"><button class="chbtn" data-mk="quiz"><b>أسئلة</b><span>١٠ أسئلة</span></button>' +
-      '<button class="chbtn" data-mk="emoji"><b>خمّن الإيموجي</b><span>١٠ إيموجي</span></button></div>';
+      '<button class="chbtn" data-mk="emoji"><b>خمّن الإيموجي</b><span>١٠ إيموجي</span></button></div>' +
+      '<div class="fmsg bad" id="mkMsg" hidden></div>';
 
     if (state.rooms.length) {
-      html += '<div class="sec"><h2>تحدياتك</h2><span class="cnt">' + state.rooms.length + '</span></div>';
+      html += '<div class="sec"><h2>غرفك</h2><span class="cnt">' + state.rooms.length + '</span></div>';
       state.rooms.slice(0, 5).forEach(function (r, i) {
-        html += '<div class="frow"><span class="fic">' + (i + 1) + '</span>' +
-          '<span class="fi"><b>' + gameName(r.g) + '</b><span>' + relTime(r.at) + '</span></span>' +
+        html += '<div class="frow"><span class="fic">' + r.code.slice(0, 2) + '</span>' +
+          '<span class="fi"><b>' + gameName(r.g) + '</b><span>' + r.code + ' · ' + relTime(r.at) + '</span></span>' +
           '<button class="ok" data-copy="' + i + '">انسخ اللينك</button>' +
-          '<button class="no" data-play2="' + i + '">العب</button></div>';
+          '<button class="no" data-open="' + r.code + '">افتح</button></div>';
       });
     }
 
-    html += '<div class="sec"><h2>حدود النظام (بصراحة)</h2></div>' +
+    html += '<div class="sec"><h2>اللي شغال واللي لأ</h2></div>' +
       '<div class="limits">' +
-        '<div>✓ نفس الأسئلة للطرفين من غير سيرفر</div>' +
-        '<div>✓ نتيجتك بتتبعت كلينك، وصاحبك يشوفها ويقارن</div>' +
-        '<div>✗ مفيش لعب في نفس اللحظة</div>' +
-        '<div>✗ مفيش إشعار إن الطرف التاني فتح اللينك أو خلّص</div>' +
-        '<div>✗ الرقم في لينك النتيجة مش موثّق من سيرفر — أي حد يقدر يعدّله</div>' +
+        '<div>✓ نفس الأسئلة للطرفين — البذرة محفوظة في الغرفة على السيرفر</div>' +
+        '<div>✓ النتيجة بتتخزن في الغرفة، والطرفين يشوفوا بعض</div>' +
+        '<div>✗ مفيش لعب في نفس اللحظة — كل واحد بيلعب في وقته</div>' +
+        '<div>✗ مفيش إشعار لما صاحبك يلعب (بتشوفها لما تفتح اللينك تاني)</div>' +
+        '<div>✗ أي حد يعرف كود الغرفة يقدر يكتب فيها</div>' +
       '</div>';
-
-    html += '<div class="mycode"><span>كودك</span><b>' + codeOf(state.player.id) + '</b><button id="copyCode">نسخ</button></div>';
     return html;
-  }
-
-  function openChallenge(gid, seed, mode, theirs) {
-    activeCh = { g: gid, seed: seed, n: 10, by: activeCh ? activeCh.by : 'صاحبك', mode: mode || 'play', theirs: theirs };
-    openGame(gid);
   }
 
   function wireFriends() {
     var play = document.getElementById('chPlay');
-    if (play) play.addEventListener('click', function () { openChallenge(activeCh.g, activeCh.seed, activeCh.mode, activeCh.theirs); });
+    if (play) play.addEventListener('click', function () {
+      window.PB_CHALLENGE = { seed: activeCh.seed, n: activeCh.n };
+      openGame(activeCh.g);
+    });
+    var sh = document.getElementById('chShare');
+    if (sh) sh.addEventListener('click', function () { shareLink(challengeLink(activeCh.code)); });
     view.querySelectorAll('[data-mk]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var link = makeChallenge(b.getAttribute('data-mk'));
-        render('friends');
-        shareLink(link);
+        b.disabled = true;
+        makeChallenge(b.getAttribute('data-mk')).then(function (r) {
+          b.disabled = false;
+          if (!r.ok) {
+            var m = document.getElementById('mkMsg');
+            if (m) { m.hidden = false; m.textContent = r.msg; }
+            return;
+          }
+          render('friends');
+          loadRoomByCode(r.code);
+          shareLink(r.link);
+        });
       });
     });
     view.querySelectorAll('[data-copy]').forEach(function (b) {
       b.addEventListener('click', function () {
         var r = state.rooms[Number(b.getAttribute('data-copy'))];
-        if (r) shareLink(r.link);
+        if (r) shareLink(challengeLink(r.code));
       });
     });
-    view.querySelectorAll('[data-play2]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var r = state.rooms[Number(b.getAttribute('data-play2'))];
-        if (r) openChallenge(r.g, r.s, 'play');
-      });
+    view.querySelectorAll('[data-open]').forEach(function (b) {
+      b.addEventListener('click', function () { loadRoomByCode(b.getAttribute('data-open')); });
     });
-    var cp = document.getElementById('copyCode');
-    if (cp) cp.addEventListener('click', function () { copyText(codeOf(state.player.id), 'الكود اتنسخ'); });
   }
 
   var lbTab = 'global';
@@ -864,8 +934,7 @@
   function openGame(id) {
     var g = gameById(id);
     if (!g) return;
-    if (activeCh && activeCh.g === id) window.PB_CHALLENGE = { seed: activeCh.seed, n: activeCh.n };
-    else window.PB_CHALLENGE = null;
+    if (!(activeCh && activeCh.g === id && window.PB_CHALLENGE)) window.PB_CHALLENGE = null;
     currentGame = g;
     currentObj = BY_ID[id] || null;
     pTitle.textContent = g.title;
@@ -946,7 +1015,7 @@
       '</div>';
     pEnd.hidden = false;
     var chs = document.getElementById('chSend');
-    if (chs) chs.addEventListener('click', function () { shareLink(resultLink(activeCh, score)); });
+    if (chs) chs.addEventListener('click', function () { shareLink(challengeLink(activeCh.code)); });
     var rb = document.getElementById('endReplay');
     if (rb) rb.addEventListener('click', function () { pEnd.hidden = true; reopen(); });
     var gb = document.getElementById('endGames');
@@ -954,21 +1023,23 @@
   }
 
   function chResultHTML(score) {
-    var link = resultLink(activeCh, score);
+    var link = challengeLink(activeCh.code);
+    if (activeCh.myScore === null) { activeCh.myScore = score; postResult(score); }
     var cmp = '';
-    if (activeCh.mode === 'compare' && typeof activeCh.theirs === 'number') {
+    if (activeCh.theirs !== null && typeof activeCh.theirs === 'number') {
       var d = score - activeCh.theirs;
       cmp = '<div class="chcmp">' +
-        '<div><b>' + activeCh.by + '</b><span>' + activeCh.theirs + '</span></div>' +
         '<div><b>إنت</b><span>' + score + '</span></div>' +
-        '<div class="chwin">' + (d > 0 ? ('كسبت بفرق ' + d) : d < 0 ? ('خسرت بفرق ' + Math.abs(d)) : 'تعادل') + '</div>' +
-        '</div>';
+        '<div><b>' + activeCh.by + '</b><span>' + activeCh.theirs + '</span></div>' +
+        '<div class="chwin">' + (d > 0 ? ('كسبت بفرق ' + d) : d < 0 ? ('خسرت بفرق ' + Math.abs(d)) : 'تعادل') + '</div></div>';
+    } else {
+      cmp = '<div class="chnote" style="margin-bottom:8px">نتيجتك اتسجلت في الغرفة — مستني صاحبك يلعب.</div>';
     }
     return '<div class="chshare">' + cmp +
-      '<div class="chlbl">ابعت نتيجتك لصاحبك</div>' +
-      '<input class="churl" id="chUrl" readonly value="' + link.replace(/"/g, '&quot;') + '" />' +
-      '<button class="btn accent" id="chSend">ابعت لينك نتيجتي</button>' +
-      '<div class="chnote">الرقم في اللينك مش موثّق من سيرفر.</div></div>';
+      '<div class="chlbl">ابعت اللينك لصاحبك</div>' +
+      '<input class="churl" readonly value="' + link.replace(/"/g, '&quot;') + '" />' +
+      '<button class="btn accent" id="chSend">ابعت اللينك</button>' +
+      '<div class="chnote">النتيجة محفوظة في الغرفة على السيرفر.</div></div>';
   }
 
   function cleanup() {
@@ -1000,7 +1071,7 @@
       return;
     }
     if (currentGame) closeGameSilent();
-    if (!h || ['home', 'games', 'friends', 'board', 'profile'].indexOf(h) < 0) h = activeCh ? 'friends' : 'home';
+    if (!h || ['home', 'games', 'friends', 'board', 'profile'].indexOf(h) < 0) h = (activeCh || roomLoading || roomErr) ? 'friends' : 'home';
     currentTab = h;
     setTab(h);
     render(h);
@@ -1040,7 +1111,7 @@
   var app = document.getElementById('app');
 
   function startApp() {
-    if (!activeCh) parseChallenge();
+    if (!activeCh) loadRoomFromUrl();
     welcome.hidden = true;
     onboard.hidden = true;
     splash.hidden = true;
@@ -1065,6 +1136,7 @@
   });
 
   setTimeout(function () {
+    try { if (new URLSearchParams(location.search).get('ch')) lsSet('pb.seen', '1'); } catch (e) {}
     if (lsGet('pb.seen')) { startApp(); }
     else { splash.hidden = true; onboard.hidden = false; }
   }, 1200);
