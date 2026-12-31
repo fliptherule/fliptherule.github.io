@@ -79,7 +79,10 @@
   }
   var state = load();
 
-  function level() { return Math.floor(state.xp / XP_PER_LEVEL) + 1; }
+  function level() {
+    if (!state.lvl) state.lvl = Math.floor((state.xp || 0) / XP_PER_LEVEL) + 1;
+    return state.lvl;
+  }
   function xpInLevel() { return state.xp % XP_PER_LEVEL; }
   function totalWins() { var n = 0, k; for (k in state.wins) if (state.wins.hasOwnProperty(k)) n += state.wins[k]; return n; }
   function relTime(ts) {
@@ -509,6 +512,15 @@
   function gameName(id) { var g = id === 'flip' ? FLIP : BY_ID[id]; return g ? g.title : id; }
 
   function applyRoom(code, doc) {
+    if (doc && doc.kind === 'live' && doc.g) {
+      if (doc.exp && Date.now() > doc.exp) { roomDel(code); return null; }
+      return {
+        code: code, g: doc.g, live: true, seed: 1, n: 0,
+        by: (doc.guest && doc.guest.name) || 'صاحبك',
+        isHost: !!(doc.host && doc.host.id === state.player.id),
+        theirs: null, myScore: null, exp: doc.exp
+      };
+    }
     if (!doc || !doc.g || !doc.seed) return null;
     if (doc.exp && Date.now() > doc.exp) { roomDel(code); return null; }
     var isHost = !!(doc.host && doc.host.id === state.player.id);
@@ -549,6 +561,7 @@
       if (!doc) { roomErr = 'الغرفة مش موجودة أو انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
       activeCh = applyRoom(code, doc);
       if (!activeCh) { roomErr = 'الغرفة انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
+      if (activeCh.live) { window.PB_LIVE = { code: code, doc: doc }; openGame(activeCh.g); return; }
       activeCh.mode = activeCh.theirs === null ? 'waiting' : 'compare';
       if (currentTab === 'friends') render('friends');
     });
@@ -991,12 +1004,15 @@
     var g = currentGame;
     var hadBest = bestOf(g.id) !== null;
     var isRecord = (score === 0 && !g.lowerIsBetter && hadBest) ? false : recordBest(g.id, score, !!g.lowerIsBetter);
-    var didWin = !!opts.win;
-    if (didWin) state.wins[g.id] = (state.wins[g.id] || 0) + 1;
+    var didWin = (opts.win === true) || (opts.win === undefined && isRecord);
+    if (didWin) {
+      state.wins[g.id] = (state.wins[g.id] || 0) + 1;
+      state.lvl = level() + 1;           // المستوى بيزيد بالكسب بس
+    }
     state.matches.unshift({ id: state.player.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), g: g.id, s: score, w: didWin ? 1 : 0, t: Date.now() });
     state.matches = state.matches.slice(0, 20);
     var coins = 5 + (isRecord ? 10 : 0);
-    var xp = 10 + (isRecord ? 15 : 0);
+    var xp = didWin ? (25 + (isRecord ? 15 : 0)) : 0;
     state.coins += coins;
     state.xp += xp;
     save();
@@ -1012,7 +1028,7 @@
       (opts.note ? '<div class="note">' + opts.note + '</div>' : '') +
       (activeCh && activeCh.g === g.id ? chResultHTML(score) : '') +
       '<div class="acts">' +
-        '<button class="btn accent" id="endReplay">المستوى التالي · Lv.' + level() + ' ›</button>' +
+        '<button class="btn accent" id="endReplay">' + (didWin ? ('المستوى التالي · Lv.' + level() + ' ›') : ('جرّب المستوى ده تاني · Lv.' + level() + ' ›')) + '</button>' +
         '<button class="btn ghost" id="endGames">العودة للرئيسية</button>' +
       '</div>';
     pEnd.hidden = false;
@@ -1173,4 +1189,21 @@
     guestId: function () { return state.player.guestId || (state.player.kind === 'guest' ? state.player.id : null); },
     accountKind: function () { return state.player.kind; }
   };
+
+  /* transport for live two-player games (chess, domino) */
+  window.PB_ROOM = {
+    get: roomGet, put: roomPut, del: roomDel,
+    code: roomCode, link: challengeLink, share: shareLink,
+    me: state.player
+  };
+
+  /* الدومينو: ملف لوحده بيتحمّل من هنا عشان ما نحتاجش نعدّل index.html */
+  (function () {
+    if (window.__pbDominoLoaded) return;
+    window.__pbDominoLoaded = true;
+    var sc = document.createElement('script');
+    sc.src = './game-domino.js?v=1';
+    sc.async = true;
+    document.head.appendChild(sc);
+  })();
 })();
