@@ -226,7 +226,8 @@
         '<div class="kpi"><b>' + state.total + '</b><small>مرة لعبت</small></div>' +
         '<div class="kpi"><b>' + state.coins + '</b><small>عملة</small></div>' +
         '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>لعبة ليها رقم</small></div>' +
-      '</div>';
+      '</div>' +
+      '<p class="devnote">الأرقام دي محفوظة على الجهاز ده بس — لو غيّرت الموبايل أو مسحت بيانات المتصفح هتروح.</p>';
     return html;
   }
 
@@ -272,7 +273,7 @@
         '<button class="' + (lbTab === 'friends' ? 'on' : '') + '" data-lb="friends">أصدقاء</button>' +
       '</div>' +
       '<div id="lbWrap"><div class="empty">بيتم تحميل الترتيب…</div></div>' +
-      '<div class="sec"><h2>نتايجك</h2><span style="font-size:11.5px;color:var(--muted-2)">على جهازك</span></div>' +
+      '<div class="sec"><h2>نتايجك</h2><span style="font-size:11.5px;color:var(--muted-2)">على الجهاز ده بس</span></div>' +
       '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>';
   }
 
@@ -299,7 +300,7 @@
     var html = '<h1 class="screen-title">البروفايل</h1>' +
       '<div class="pcard">' +
         '<div class="row"><div class="avatar">ض</div>' +
-          '<div class="meta"><b>ضيف</b><span>بياناتك على جهازك بس</span></div></div>' +
+          '<div class="meta"><b>ضيف</b><span>الجهاز ده بس — تروح لو مسحت بيانات المتصفح أو غيّرت الموبايل</span></div></div>' +
         '<div class="xpbar"><i style="width:' + Math.max(4, Math.round((xpInLevel() / XP_PER_LEVEL) * 100)) + '%"></i></div>' +
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' / ' + XP_PER_LEVEL + ' XP</span></div>' +
         '<div class="kpis">' +
@@ -598,6 +599,11 @@
   document.getElementById('onbNext').addEventListener('click', afterOnboard);
   document.getElementById('onbSkip').addEventListener('click', afterOnboard);
   document.getElementById('guestBtn').addEventListener('click', function () {
+    lsSet('pb.seen', '1');
+    startApp();
+  });
+  var onbStart = document.getElementById('onbStart');
+  if (onbStart) onbStart.addEventListener('click', function () {
     lsSet('pb.seen', '1');
     startApp();
   });
