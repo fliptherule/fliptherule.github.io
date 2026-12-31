@@ -206,9 +206,10 @@ PlayBox.register({
 
     /* ---------- solo computer ---------- */
     function aiTurn() {
-      if (!S || S.over || S.turn !== 1 - mySeat) return;
+      if (mode !== 'ai' || !S || S.over || S.turn !== 1 - mySeat) return;
       busy = true;
       setTimeout(function () {
+        if (mode !== 'ai' || !S || S.over || S.turn === mySeat) { busy = false; return; }
         var guard = 0;
         while (guard++ < 20) {
           var ok = playable(S.hands[1], S.left, S.right);
