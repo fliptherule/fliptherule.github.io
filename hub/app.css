@@ -431,4 +431,26 @@ h1,h2,h3,h4,p{margin:0}
 .mycode button{border:0;border-radius:9px;padding:6px 10px;font:inherit;font-size:11px;font-weight:700;background:rgba(255,255,255,.12);color:#fff}
 .linknote{font-size:10.5px;line-height:1.7;color:var(--muted-2);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line)}
 
+/* ---- link challenges ---- */
+.chcard{background:linear-gradient(150deg,#7B3FF2,#4B1FA8);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 12px 26px rgba(123,63,242,.35)}
+.chcard .chk{font-size:11px;opacity:.85;margin-bottom:6px}
+.chcard h3{margin:0 0 6px;font-size:16px}
+.chcard p{margin:0 0 12px;font-size:11.5px;line-height:1.6;opacity:.9}
+.chcard .btn{width:100%}
+.chrow{display:flex;gap:10px;margin-bottom:12px}
+.chbtn{flex:1;border:1px solid var(--line-2);background:var(--surface-solid);color:#fff;border-radius:15px;padding:14px 10px;font:inherit;display:flex;flex-direction:column;gap:4px;align-items:center}
+.chbtn b{font-size:13px}
+.chbtn span{font-size:10.5px;color:var(--muted-2)}
+.limits{font-size:11.5px;line-height:1.9;color:var(--muted-2);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:13px;padding:11px 13px;margin-bottom:10px}
+.limits div:first-child,.limits div:nth-child(2){color:#9DF0BC}
+.chshare{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.14)}
+.chlbl{font-size:12px;margin-bottom:8px;color:#DCD3FF}
+.chshare .btn{width:100%}
+.chnote{font-size:10px;color:var(--muted-2);margin-top:8px}
+.chcmp{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;justify-content:center}
+.chcmp div{background:rgba(255,255,255,.10);border-radius:11px;padding:7px 12px;text-align:center;min-width:74px}
+.chcmp div b{display:block;font-size:10.5px;color:#DCD3FF}
+.chcmp div span{display:block;font-size:16px;font-weight:800}
+.chcmp .chwin{background:rgba(255,181,71,.20);color:#FFD79A;font-size:12px;font-weight:800;min-width:0}
+
 [hidden]{display:none!important}
