@@ -338,10 +338,10 @@ h1,h2,h3,h4,p{margin:0}
 .chwrap{position:relative;width:100%;max-width:360px}
 .chboard{display:grid;grid-template-columns:repeat(8,1fr);border-radius:14px;overflow:hidden;border:1px solid var(--line-2);box-shadow:0 14px 34px -16px rgba(0,0,0,.9)}
 .chsq{position:relative;aspect-ratio:1;display:grid;place-items:center;padding:0;border:0}
-.chsq.light{background:#8E7BC9}
+.chsq.light{background:#9C8AD3}
 .chsq.dark{background:#4B3592}
-.chsq svg{width:88%;height:88%;display:block}
-.chsq.sel{box-shadow:inset 0 0 0 3px var(--accent)}
+.chsq svg{width:93%;height:93%;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+.chsq.sel{box-shadow:inset 0 0 0 4px #FFB547,inset 0 0 14px rgba(255,181,71,.55);background-image:linear-gradient(rgba(255,181,71,.28),rgba(255,181,71,.28))}
 .chsq.last{box-shadow:inset 0 0 0 3px rgba(255,255,255,.28)}
 .chsq.check{background:#A8205F}
 .chsq.dot:after{content:"";position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(23,17,71,.5)}
