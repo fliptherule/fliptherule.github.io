@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0715';
-  var BUILT_AT = '2027-01-01 07:15';
+  var BUILD = 'v2027.01.01.0717';
+  var BUILT_AT = '2027-01-01 07:17';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -487,6 +487,12 @@
 
   /* ---------------- تحدي صاحبك (غرفة على السيرفر) ---------------- */
   var MANTLE = 'https://mantledb.sh/v2/';
+  /* مفاتيح المساحات — بتتحط هنا وقت النشر. لو فاضية، الطلب بيروح من غير مفتاح. */
+  var MKEYS = { hub: '', quiz: '', chess: '', domino: '', friends: '' };
+  function mHeaders(ns) {
+    var k = MKEYS[ns || 'hub'];
+    return k ? { 'X-Mantle-Key': k } : {};
+  }
   var ROOM_NS = MANTLE + 'playbox-hub/';
   var roomBusy = false;
   function roomNs(gid) {
@@ -507,7 +513,7 @@
     return out;
   }
   function roomGet(code, ns) {
-    return fetch(nsUrl(ns) + 'room-' + code + '?t=' + Date.now(), { cache: 'no-store' })
+    return fetch(nsUrl(ns) + 'room-' + code + '?t=' + Date.now(), { cache: 'no-store', headers: mHeaders(ns) })
       .then(function (r) {
         if (r.status === 429 || r.status === 403) { roomBusy = true; return null; }
         roomBusy = false;
@@ -516,7 +522,7 @@
       .catch(function () { return null; });
   }
   function roomPut(code, doc, ns) {
-    return fetch(nsUrl(ns) + 'room-' + code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })
+    return fetch(nsUrl(ns) + 'room-' + code, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, mHeaders(ns)), body: JSON.stringify(doc) })
       .then(function (r) {
         if (r.status === 429 || r.status === 403) { roomBusy = true; return false; }
         roomBusy = false;
@@ -525,7 +531,7 @@
       .catch(function () { return false; });
   }
   function roomDel(code, ns) {
-    try { fetch(nsUrl(ns) + 'room-' + code, { method: 'DELETE' }).catch(function () {}); } catch (e) {}
+    try { fetch(nsUrl(ns) + 'room-' + code, { method: 'DELETE', headers: mHeaders(ns) }).catch(function () {}); } catch (e) {}
   }
 
   /* فهرس الغرف اللي عملناها: نمسح الأقدم من ساعتين عشان ما نعديش حد الـ100 مدخل */
