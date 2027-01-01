@@ -783,10 +783,66 @@
     if (!apiBusyMsg) paintApiNote._last = '';
   }
   var sessionNetFail = false;
+  var devId = (function () {
+    try {
+      var v = localStorage.getItem('playbox.dev.v1');
+      if (!v) { v = 'd' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('playbox.dev.v1', v); }
+      return v;
+    } catch (e) { return 'd' + Math.random().toString(36).slice(2); }
+  })();
+
+  function pinOverlay(mode, onSubmit) {
+    var ov = document.createElement('div');
+    ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
+    var title = mode === 'set' ? 'اختار رقم سري' : 'الحساب ده محمي برقم سري';
+    var lbl = mode === 'set' ? '٤ أرقام على الأقل — هتحتاجه على أي جهاز جديد' : 'اكتب الرقم السري عشان تدخل';
+    ov.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:340px;width:100%;text-align:center;color:#fff;font-family:inherit">' +
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">' + title + '</div>' +
+      '<div style="font-size:13px;opacity:.75;margin-bottom:14px">' + lbl + '</div>' +
+      '<input id="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:20px;text-align:center;letter-spacing:6px" />' +
+      '<div id="pinErr" style="color:#ff8a8a;font-size:12.5px;margin-top:8px;display:none"></div>' +
+      '<button id="pinGo" style="margin-top:14px;width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">' + (mode === 'set' ? 'احفظ' : 'دخول') + '</button>' +
+      (mode === 'pin' ? '<button id="pinCancel" style="margin-top:8px;width:100%;padding:10px;border-radius:12px;border:0;background:transparent;color:#b9a9e6;font-size:13px">رجوع</button>' : '') +
+      '</div>';
+    document.body.appendChild(ov);
+    var inp = ov.querySelector('#pinIn');
+    var err = ov.querySelector('#pinErr');
+    function fail(msg) { err.textContent = msg; err.style.display = 'block'; }
+    function go() {
+      var v = (inp.value || '').trim();
+      if (!/^\d{4,6}$/.test(v)) { fail('الرقم لازم يكون من ٤ لـ٦ أرقام'); return; }
+      var btn = ov.querySelector('#pinGo'); btn.disabled = true;
+      onSubmit(v, function (ok, msg) {
+        btn.disabled = false;
+        if (ok) { ov.remove(); } else { fail(msg || 'الرقم غلط — جرب تاني'); }
+      });
+    }
+    ov.querySelector('#pinGo').addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    var cancel = ov.querySelector('#pinCancel');
+    if (cancel) cancel.addEventListener('click', function () { ov.remove(); toast('مش هتقدر تدخل من غير الرقم السري'); });
+    try { inp.focus(); } catch (e) {}
+  }
+
   function ensureSession() {
     sessionNetFail = false;
     if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
-    return apiCall('/session', { code: myCode(), name: state.player.name }).then(function (res) {
+    return apiCall('/session', { code: myCode(), name: state.player.name, dev: devId }).then(function (res) {
+      if (res.status === 200 && res.json && res.json.needPin) {
+        return new Promise(function (resolve) {
+          pinOverlay('pin', function (pin, done) {
+            apiCall('/session/pin', { code: myCode(), pin: pin, dev: devId }).then(function (r2) {
+              if (r2.status === 200 && r2.json && r2.json.token) {
+                state.token = r2.json.token; state.tokenFor = myCode(); save();
+                if (r2.json.me) applyServerCard(r2.json.me);
+                done(true); resolve(true);
+              } else {
+                done(false, r2 && r2.json && r2.json.error === 'slow-down' ? 'محاولات كتير — استنى دقيقة' : 'الرقم غلط — جرب تاني');
+              }
+            }).catch(function () { done(false, 'مش قادر أوصل للسيرفر'); });
+          });
+        });
+      }
       if (res.status === 200 && res.json.token) {
         state.token = res.json.token; state.tokenFor = myCode(); save();
         if (res.json.me) applyServerCard(res.json.me);
@@ -850,6 +906,8 @@
     if (typeof c.coins === 'number') state.coins = c.coins;
     if (typeof c.pts === 'number') state.spts = c.pts;
     if (typeof c.wins === 'number') state.swins = c.wins;
+    if (c.handle) { state.social = state.social || {}; state.social.handle = c.handle; }
+    if (typeof c.pin === 'boolean') state.pinOn = c.pin;
     save();
     try { paintHeader(); } catch (e) {}
   }
@@ -1414,7 +1472,8 @@
         '</div>' +
         '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب على الجهاز ده' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<p class="linknote">لو ربطت حساب: نتايجك وماتشاتك بتتنقل كلها، والعملات وXP بياخدوا الرقم الأعلى بين الحساب والضيف — مش المجموع، عشان مفيش مكافآت تتضاعف.</p>' +
-        '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
+        '<div class="idrow"><span>معرّفك العام</span><b>' + ((state.social && state.social.handle) || '—') + '</b></div>' +
+        '<button class="btn ghost" style="margin-top:10px" id="pinSetBtn">' + (state.pinOn ? 'تغيير الرقم السري' : 'فعّل الحماية برقم سري') + '</button>' +
         '<button class="btn ghost" style="margin-top:10px" id="revokeBtn">إنهاء كل الجلسات على الأجهزة التانية</button>' +
       '</div>' +
       '<div class="sec"><h2>آخر الماتشات</h2><span style="font-size:11.5px;color:var(--muted-2)">آخر ٨</span></div>' +
@@ -1504,6 +1563,31 @@
       var ai = document.getElementById('linkAcc');
       if (ai && !lbox.hidden) ai.focus();
     });
+    var psb = document.getElementById('pinSetBtn');
+    if (psb) psb.addEventListener('click', function () {
+      pinOverlay('set', function (pin, done) {
+        withSession('/pin/set', { pin: pin, dev: devId }).then(function (res) {
+          if (res && res.json && res.json.ok) {
+            done(true);
+            state.pinOn = true; save();
+            var rec = res.json.recovery || '';
+            var ov2 = document.createElement('div');
+            ov2.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.95);display:flex;align-items:center;justify-content:center;padding:20px');
+            ov2.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:360px;width:100%;text-align:center;color:#fff">' +
+              '<div style="font-size:17px;font-weight:700;margin-bottom:8px">احفظ كود الاسترجاع ده</div>' +
+              '<div style="font-size:13px;opacity:.8;line-height:1.7;margin-bottom:12px">هيتعرض مرة واحدة بس. لو نسيت الرقم السري، بيه تحدد رقم جديد.</div>' +
+              '<div style="font-size:22px;letter-spacing:3px;background:#1a1330;padding:12px;border-radius:12px;margin-bottom:14px">' + esc(rec) + '</div>' +
+              '<button id="recOk" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">حفظته، تمام</button>' +
+              '</div>';
+            document.body.appendChild(ov2);
+            ov2.querySelector('#recOk').addEventListener('click', function () { ov2.remove(); render('profile'); });
+          } else {
+            done(false, (res && res.json && res.json.error === 'bad-pin-format') ? 'الرقم لازم يكون من ٤ لـ٦ أرقام' : 'مش قادر دلوقتي — جرب تاني');
+          }
+        }).catch(function () { done(false, 'مش قادر أوصل للسيرفر'); });
+      });
+    });
+
     var rvk = document.getElementById('revokeBtn');
     if (rvk) rvk.addEventListener('click', function () {
       rvk.disabled = true;
