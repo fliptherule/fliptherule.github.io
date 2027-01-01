@@ -132,6 +132,7 @@ PlayBox.register({
       '.dm-half{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:20px;height:30px;gap:1px;padding:2px}' +
       '.dm-half i{width:5px;height:5px;border-radius:50%;background:transparent;align-self:center;justify-self:center}' +
       '.dm-half i.on{background:#2B1B4D}' +
+      '.dm-half.zero i:nth-child(5){background:transparent;border:1.2px solid #2B1B4D;width:5px;height:5px;opacity:.32;box-sizing:border-box}' +
       '.dm-hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}' +
       '.dm-hand .dm-tile{cursor:pointer;border:2px solid transparent}' +
       '.dm-hand .dm-tile.ok{border-color:#41D6C3}' +
@@ -169,7 +170,7 @@ PlayBox.register({
     function tileHTML(t) {
       function half(n) {
         var pos = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n];
-        var out = '<span class="dm-half">';
+        var out = '<span class="dm-half' + (n === 0 ? ' zero' : '') + '">';
         for (var i = 0; i < 9; i++) out += '<i' + (pos.indexOf(i) >= 0 ? ' class="on"' : '') + '></i>';
         return out + '</span>';
       }
