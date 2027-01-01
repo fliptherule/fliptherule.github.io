@@ -165,21 +165,33 @@ async function readToken(tok) {
 }
 
 /* ---------- rate limit حقيقي في D1 (العداد في الذاكرة مش مشترك بين الـisolates) ---------- */
+let rateSchema = null;
+function ensureRateSchema() {
+  if (!rateSchema) {
+    rateSchema = q('CREATE TABLE IF NOT EXISTS rl (k TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0)', [])
+      .catch(function (e) { rateSchema = null; throw e; });
+  }
+  return rateSchema;
+}
+
+/* حد الطلبات في D1: زيادة ذرّية واحدة لكل طلب (INSERT ... ON CONFLICT ... RETURNING) */
 async function rateDb(key, limit, windowMs) {
+  const now = Date.now();
   try {
-    const now = Date.now();
-    const rows = await q('SELECT n, ts FROM rate WHERE k=?', [key]);
-    if (!rows.length) {
-      await q('INSERT INTO rate(k,n,ts) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n, ts=excluded.ts', [key, 1, now]);
-      return true;
-    }
-    let n = Number(rows[0].n) || 0, ts = Number(rows[0].ts) || now;
-    if (now - ts > windowMs) { n = 0; ts = now; }
-    if (n >= limit) return false;
-    n++;
-    await q('UPDATE rate SET n=?, ts=? WHERE k=?', [n, ts, key]);
-    return true;
-  } catch (e) { return true; }
+    await ensureRateSchema();
+    const rows = await q(
+      'INSERT INTO rl(k,n,ts) VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET ' +
+      'n = CASE WHEN rl.ts <= ? THEN 1 ELSE rl.n + 1 END, ' +
+      'ts = CASE WHEN rl.ts <= ? THEN ? ELSE rl.ts END RETURNING n',
+      [key, now, now - windowMs, now - windowMs, now]
+    );
+    const n = Number(rows && rows[0] && rows[0].n) || 1;
+    return n <= limit;
+  } catch (e) {
+    console.error('rateDb failed', String((e && e.message) || e));
+    /* لو التخزين واقع: الحد يفضل شغال في الذاكرة، مش مفتوح على البحري */
+    return rate(key, limit, windowMs);
+  }
 }
 
 /* ---------- tiny rate limiter ---------- */
