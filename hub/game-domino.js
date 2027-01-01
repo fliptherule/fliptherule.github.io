@@ -128,7 +128,7 @@ PlayBox.register({
     /* ---------- markup ---------- */
     root.innerHTML =
       '<style>' +
-      '.dm-tile{display:flex;flex-direction:row;background:#FFF8E7;border-radius:8px;padding:3px;gap:3px;box-shadow:0 2px 6px rgba(0,0,0,.35);direction:ltr}' +
+      '.dm-tile{display:flex;flex-direction:row;align-items:stretch;background:#FFF8E7;border-radius:8px;padding:3px;gap:0;box-shadow:0 2px 6px rgba(0,0,0,.35);direction:ltr}.dm-sep{width:1.5px;flex:0 0 1.5px;align-self:stretch;background:#E03B36;border-radius:2px;margin:1px 2px;opacity:.9}' +
       '.dm-half{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:20px;height:30px;gap:1px;padding:2px}' +
       '.dm-half i{width:5px;height:5px;border-radius:50%;background:transparent;align-self:center;justify-self:center}' +
       '.dm-half i.on{background:#2B1B4D}' +
@@ -173,7 +173,7 @@ PlayBox.register({
         for (var i = 0; i < 9; i++) out += '<i' + (pos.indexOf(i) >= 0 ? ' class="on"' : '') + '></i>';
         return out + '</span>';
       }
-      return '<div class="dm-tile">' + half(t[0]) + half(t[1]) + '</div>';
+      return '<div class="dm-tile">' + half(t[0]) + '<span class="dm-sep"></span>' + half(t[1]) + '</div>';
     }
 
     function paint() {
