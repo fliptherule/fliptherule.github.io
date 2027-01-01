@@ -240,9 +240,20 @@ async function handle(path, body, req) {
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
-    if (!p) return { status: 503, json: { error: 'store-down' } };
     const token = await makeToken(code);
-    return { status: 200, json: { token: token, me: publicCard(p), friends: p.friends || [], blocked: p.blocked || [], lazy: false } };
+    /* التوكن بيتصدر دايمًا — لو التخزين واقع، اللعب الفردي يفضل شغال
+       وخدمة الأصدقاء هي اللي تعلن إنها مش شغالة بدل ما التطبيق كله يقف */
+    return {
+      status: 200,
+      json: {
+        token: token,
+        me: p ? publicCard(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, updated: Date.now() },
+        friends: p ? (p.friends || []) : [],
+        blocked: p ? (p.blocked || []) : [],
+        store: !!p,
+        lazy: false
+      }
+    };
   }
 
   const code = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
