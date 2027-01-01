@@ -130,7 +130,8 @@ PlayBox.register({
       }
       S.trick = []; S.trump = -1; S.declarer = -1; S.bid = 0;
       S.tricks = [0, 0]; S.phase = 'bid'; S.log = [];
-      S.bidder = S.dealer % 4; S.highBid = 0; S.highBidder = -1;
+      var localDealer = net.on ? ((S.dealer - net.mySeat + 4) % 4) : (S.dealer % 4);
+      S.bidder = localDealer; S.highBid = 0; S.highBidder = -1;
       S.passed = [false, false, false, false];
       S.turn = S.bidder;
       over = false; busy = false;
