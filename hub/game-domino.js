@@ -364,6 +364,15 @@ PlayBox.register({
 
     function postMove(entry) {
       var R = roomApi(); if (!R || !online) return;
+      /* الحركة بتروح للسيرفر هو اللي يطبقها ويحفظها — العميل ما يكتبش حالة اللعبة بنفسه */
+      if (R.act) {
+        R.act(room.code, 'domino', entry, room.ns).then(function (res) {
+          if (res && res.error) { api.toast('الحركة ما وصلتش للسيرفر — جرب تاني'); }
+          if (res && typeof res.n === 'number') appliedN = res.n;
+          poll();
+        }).catch(function () { api.toast('الحركة ما وصلتش — اتأكد من النت'); });
+        return;
+      }
       R.get(room.code, room.ns).then(function (doc) {
         if (!doc) return;
         doc.moves = doc.moves || [];
