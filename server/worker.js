@@ -321,6 +321,8 @@ async function handle(path, body, req) {
       if (members.indexOf(code) >= 0) return { status: 200, json: d };
       const seats = Array.isArray(d.seats) ? d.seats : [];
       const free = seats.length < 4 || seats.some(function (x) { return !x; });
+      const iv = clean(body.iv, 32);
+      if (!d.invite || !iv || iv !== d.invite) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
       return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: code } };
     }
@@ -337,10 +339,13 @@ async function handle(path, body, req) {
         const seats = Array.isArray(doc.seats) ? doc.seats : [];
         const joining = seats.some(function (x) { return x && x.id && String(x.id).toUpperCase().indexOf(code) >= 0; });
         const freeSeat = Array.isArray(cur.json.seats) ? cur.json.seats.some(function (x) { return !x; }) : true;
-        if (!isMember && !(joining && freeSeat && !cur.json.started)) return { status: 403, json: { error: 'not-a-member' } };
+        const iv = clean(body.iv, 32);
+        const inviteOk = !!cur.json.invite && iv === cur.json.invite;
+        if (!isMember && !(joining && freeSeat && !cur.json.started && inviteOk)) return { status: 403, json: { error: 'not-a-member' } };
         if (!isMember) members.push(code);
         doc.members = members;
         doc.owner = cur.json.owner || (cur.json.host && cur.json.host.id) || code;
+        doc.invite = cur.json.invite || doc.invite;
       } else {
         doc.owner = code;
         doc.members = [code];
