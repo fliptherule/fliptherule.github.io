@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.245000';
+const BUILD = '2027.01.01.246000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1224,7 +1224,9 @@ document.getElementById('go').onclick=function(){
 
   const tok0 = (req.headers.authorization || '').replace(/^Bearer /, '');
   if (path === '/room/move' || path === '/match/room' || path === '/match/finish' || path === '/match/ticket') {
-    if (!(await regOpen())) return { status: 503, json: { error: 'maintenance' } };
+    let isOpen = true;
+    try { isOpen = await regOpen(); } catch (e) { isOpen = false; }
+    if (!isOpen) return { status: 503, json: { error: 'maintenance', msg: 'الخدمة متوقفة مؤقتًا للصيانة — جرب تاني بعد شوية' } };
   }
   const tok = await readToken(tok0);
   if (!tok) return { status: 401, json: { error: 'no-session' } };
