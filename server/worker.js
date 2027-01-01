@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.246000';
+const BUILD = '2027.01.01.247000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -379,11 +379,14 @@ async function roomCodes(doc) {
 }
 
 /* ---------- إطلاق محدود: أكواد دعوة + رصد + قفل تلقائي ---------- */
+let betaReady = false;
 async function ensureBetaSchema() {
+  if (betaReady) return;
   try { await q("CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, created INTEGER, used_at INTEGER, used_by TEXT, revealed_at INTEGER)"); } catch (e) {}
   try { await q("ALTER TABLE invites ADD COLUMN revealed_at INTEGER"); } catch (e) {}
   try { await q("CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY, v TEXT)"); } catch (e) {}
   try { await q("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, code TEXT, detail TEXT)"); } catch (e) {}
+  betaReady = true;
 }
 async function regOpen() {
   try {
