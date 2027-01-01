@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.241000';
+const BUILD = '2027.01.01.242000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -429,6 +429,12 @@ async function inviteTake(inv, account) {
       [Date.now(), String(account || '').slice(0, 40), ic]);
     return !!(r && r.length);
   } catch (e) { return false; }
+}
+async function dupGlobal() {
+  try {
+    const r = await q("SELECT COUNT(*) AS n, COUNT(DISTINCT code) AS p FROM events WHERE kind='dup-reward' AND ts>?", [Date.now() - 3600000]);
+    return r && r.length ? { n: Number(r[0].n) || 0, p: Number(r[0].p) || 0 } : { n: 0, p: 0 };
+  } catch (e) { return { n: 0, p: 0 }; }
 }
 async function dupCount(code, roomKey) {
   try {
@@ -1137,6 +1143,13 @@ document.getElementById('go').onclick=function(){
         const ex = Number(pp[1]);
         okTok = (await sha256hex('admin|' + ex + '|' + SERVER_SECRET)) === pp[2] && ex > Date.now();
       }
+      if (!okTok && t2) {
+        /* توكن التهيئة لمرة واحدة بيقدر يفتح/يقفل لحد ما كلمة السر تتحدد */
+        await ensureBetaSchema();
+        const th = await getFlag('setup_token_hash');
+        const tex = Number(await getFlag('setup_exp') || 0);
+        okTok = !!th && tex > Date.now() && (await sha256hex('setup|' + t2)) === th;
+      }
       if (!okTok) return { status: 403, json: { error: 'no-token' } };
       if (path === '/admin/lock') {
         await breakerOn(Number(body.minutes || 30) * 60000, 'manual-admin', '');
@@ -1696,7 +1709,9 @@ document.getElementById('go').onclick=function(){
       if (!ins.length) {
         const rk = ns + ':' + rc;
         await logEvent('dup-reward', code, rk);
-        if ((await dupCount(code, rk)) >= 5) await breakerOn(30 * 60000, 'duplicate-reward', code);
+        /* القفل بقرار السيرفر: نمط متكرر من أكتر من لاعب، مش بلاغ لاعب واحد */
+        const dg = await dupGlobal();
+        if (dg.n >= 10 && dg.p >= 3 && (await regOpen())) await breakerOn(30 * 60000, 'duplicate-reward', '');
         return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
       }
       const fresh = (await getPlayer(code)) || me;
