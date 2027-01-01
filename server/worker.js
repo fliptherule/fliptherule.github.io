@@ -50,6 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
+const BUILD = '2027.01.01.181500';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -317,7 +318,7 @@ async function appendRoom(ns, code, seat, act) {
 async function handle(path, body, req) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'x';
 
-  if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ) } };
+  if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ), build: BUILD } };
 
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
@@ -398,6 +399,14 @@ async function handle(path, body, req) {
             if (doc[kk] === undefined && cur.json[kk] !== undefined) doc[kk] = cur.json[kk];
           }
         }
+        if (exists && cur.json.g === 'ttt') {
+          /* في إكس-أو الحقول دي بتتكتب من السيرفر بس — أي محاولة من العميل تتجاهل */
+          const keepSrv = ['moves', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq'];
+          for (let si = 0; si < keepSrv.length; si++) {
+            const kk = keepSrv[si];
+            if (cur.json[kk] !== undefined) doc[kk] = cur.json[kk]; else delete doc[kk];
+          }
+        }
         doc.members = members;
         doc.owner = cur.json.owner || (cur.json.host && cur.json.host.id) || code;
         doc.invite = cur.json.invite || doc.invite;
@@ -468,7 +477,7 @@ async function handle(path, body, req) {
         if (bd[a1] && bd[a1] === bd[a2] && bd[a1] === bd[a3]) res = bd[a1];
       }
       if (!res && bd.every(function (v) { return !!v; })) res = 'D';
-      if (res) doc.res = res; else doc.turn = mine === 'X' ? 'O' : 'X';
+      if (res) { doc.res = res; doc.resBy = 'srv'; doc.resN = doc.moves.length; } else doc.turn = mine === 'X' ? 'O' : 'X';
       doc.seq = (Number(doc.seq) || 0) + 1;
       const raw = JSON.stringify(doc);
       if (raw.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
@@ -588,6 +597,7 @@ async function handle(path, body, req) {
       const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
       const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
       if (!doc.res) return { status: 409, json: { error: 'not-finished' } };
+      if (doc.g === 'ttt' && doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
       let winner = '';
       if (doc.g === 'ttt') {
         if (doc.res === 'X') winner = hostId;
