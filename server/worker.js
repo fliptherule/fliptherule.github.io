@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.249000';
+const BUILD = '2027.01.01.250000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -442,6 +442,12 @@ async function inviteTake(inv, account) {
       [Date.now(), String(account || '').slice(0, 40), ic]);
     return !!(r && r.length);
   } catch (e) { return false; }
+}
+async function dupMine(code) {
+  try {
+    const r = await q("SELECT COUNT(*) AS n FROM events WHERE kind='dup-reward' AND code=? AND ts>?", [code, Date.now() - 600000]);
+    return r && r.length ? Number(r[0].n) || 0 : 0;
+  } catch (e) { return 0; }
 }
 async function dupGlobal() {
   try {
@@ -1242,10 +1248,11 @@ document.getElementById('go').onclick=function(){
   }
 
   const tok0 = (req.headers.authorization || '').replace(/^Bearer /, '');
-  if (path === '/room/move' || path === '/match/room' || path === '/match/finish' || path === '/match/ticket') {
+  /* القفل بيوقف التسجيل والمكافآت بس — اللعب الجاري ما بيتقطعش أبدًا */
+  if (path === '/match/room' || path === '/match/finish') {
     let isOpen = true;
     try { isOpen = await regOpen(); } catch (e) { isOpen = false; }
-    if (!isOpen) return { status: 503, json: { error: 'maintenance', msg: 'الخدمة متوقفة مؤقتًا للصيانة — جرب تاني بعد شوية' } };
+    if (!isOpen) return { status: 503, json: { error: 'maintenance', msg: 'المكافآت متوقفة مؤقتًا للصيانة — اللعب شغال عادي' } };
   }
   const tok = await readToken(tok0);
   if (!tok) return { status: 401, json: { error: 'no-session' } };
@@ -1697,6 +1704,7 @@ document.getElementById('go').onclick=function(){
 
   /* ---------------- نتيجة موثقة: السيرفر يستنتجها من حالة الغرفة ---------------- */
   if (path === '/mon/report') {
+    /* بلاغات فرق النتيجة: القفل بس لو النمط من ٣ لاعبين مختلفين أو أكتر في ساعة */
     const kind = clean(body.kind, 24);
     if (!kind) return { status: 400, json: { error: 'bad-kind' } };
     if (!(await rateDb('mon:' + code, 30, 60000))) return { status: 429, json: { error: 'slow-down' } };
@@ -1778,9 +1786,9 @@ document.getElementById('go').onclick=function(){
       if (!ins.length) {
         const rk = ns + ':' + rc;
         await logEvent('dup-reward', code, rk);
-        /* القفل بقرار السيرفر: نمط متكرر من أكتر من لاعب، مش بلاغ لاعب واحد */
-        const dg = await dupGlobal();
-        if (dg.n >= 10 && dg.p >= 3 && (await regOpen())) await breakerOn(30 * 60000, 'duplicate-reward', '');
+        /* القفل بقرار السيرفر وبعد نمط مشروع: نفس اللاعب يكرر ٢٠ مرة في ١٠ دقايق */
+        const dm = await dupMine(code);
+        if (dm >= 20 && (await regOpen())) await breakerOn(15 * 60000, 'dup-flood', code);
         return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
       }
       const fresh = (await getPlayer(code)) || me;
