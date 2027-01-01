@@ -121,6 +121,15 @@ function rate(key, limit, windowMs) {
 }
 
 const clean = function (s, max) { return String(s == null ? '' : s).slice(0, max).trim(); };
+/* اسم اللاعب: بدون HTML ولا محارف تحكم، وبطول محدود */
+const cleanName = function (s, max) {
+  return String(s == null ? '' : s)
+    .replace(/[<>]/g, '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max || 14);
+};
 const num = function (v, lo, hi, dflt) {
   const n = Math.floor(Number(v));
   if (!isFinite(n)) return dflt;
@@ -227,7 +236,7 @@ async function handle(path, body, req) {
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
     if (!rate('s:' + ip, 30, 60000)) return { status: 429, json: { error: 'slow-down' } };
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
-    const nm = clean(body.name, 14) || 'ضيف';
+    const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
     if (!p) return { status: 503, json: { error: 'store-down' } };
     const token = await makeToken(code);
@@ -301,7 +310,7 @@ async function handle(path, body, req) {
 
   if (path === '/me') {
     /* only the caller's own card, and never wallet fields */
-    if (body.name != null) me.name = clean(body.name, 14) || me.name;
+    if (body.name != null) me.name = cleanName(body.name, 14) || me.name;
     if (body.lvl != null) me.lvl = num(body.lvl, 1, 9999, me.lvl);
     if (body.pts != null) me.pts = num(body.pts, 0, 1e9, me.pts);
     if (body.wins != null) me.wins = num(body.wins, 0, 1e6, me.wins);
