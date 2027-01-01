@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.185000';
+const BUILD = '2027.01.01.190000';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -534,6 +534,140 @@ function tarReplay(seed, actions) {
   return st;
 }
 
+
+/* ---------- محرك البلوت على السيرفر ---------- */
+const BAL_PTS = { 14: 11, 10: 10, 13: 4, 12: 3, 11: 2 };
+const BAL_TARGET = 152;
+function balRoundSeed(seed, round) {
+  const x = (((seed >>> 0) ^ Math.imul(round + 5, 2654435761)) >>> 0);
+  return x || 1;
+}
+function balDeck(seed) {
+  const d = [];
+  for (let s = 0; s < 4; s++) for (let r = 7; r <= 14; r++) d.push({ r: r, s: s });
+  const rnd = tarRng(seed);
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const t = d[i]; d[i] = d[j]; d[j] = t;
+  }
+  return d;
+}
+function balNew(seed) {
+  return { seed: seed >>> 0, pts: [0, 0], round: 0, dealer: 0, hands: [[], [], [], []], trump: -1, hakim: -1,
+    phase: 'bid', trick: [], tricks: [0, 0], trickPts: [0, 0], baloot: [0, 0], bidder: 0, highest: null,
+    turn: 0, lead: 0, lastWinner: -1, passCount: 0, over: false, res: null };
+}
+function balDeal(st) {
+  st.round++;
+  const d = balDeck(balRoundSeed(st.seed, st.round));
+  st.hands = [d.slice(0, 8), d.slice(8, 16), d.slice(16, 24), d.slice(24, 32)];
+  st.trump = -1; st.hakim = -1; st.phase = 'bid'; st.trick = [];
+  st.tricks = [0, 0]; st.trickPts = [0, 0]; st.baloot = [0, 0];
+  st.bidder = st.dealer; st.turn = st.bidder; st.highest = null; st.passCount = 0;
+  st.lead = st.bidder; st.lastWinner = -1;
+}
+function balStartPlay(st) {
+  if (st.phase === 'play') return;
+  if (!st.highest) { balDeal(st); return; }
+  st.hakim = st.highest.seat;
+  st.trump = st.highest.sun ? -1 : st.highest.suit;
+  st.phase = 'play'; st.turn = st.hakim; st.lead = st.hakim;
+}
+function balBid(st, seat, choice) {
+  if (st.phase !== 'bid') return 'not-bidding';
+  if (seat !== st.bidder) return 'not-your-turn';
+  if (!choice || !choice.type) return 'bad-bid';
+  if (choice.type === 'pass') {
+    st.passCount = (Number(st.passCount) || 0) + 1;
+  } else if (choice.type === 'sun') {
+    st.highest = { seat: seat, sun: true, suit: -1 };
+    st.passCount = 0;
+  } else if (choice.type === 'suit') {
+    const su = Number(choice.suit);
+    if (!(su >= 0 && su <= 3)) return 'bad-suit';
+    st.highest = { seat: seat, sun: false, suit: su };
+    st.passCount = 0;
+  } else return 'bad-bid';
+  if (st.highest && st.highest.sun) { balStartPlay(st); return null; }
+  if (!st.highest && st.passCount >= 4) { balDeal(st); return null; }
+  const next = (st.bidder + 1) % 4;
+  if (st.highest && next === st.highest.seat) { balStartPlay(st); return null; }
+  st.bidder = next; st.turn = next;
+  return null;
+}
+function balPower(st, c) { return c.s === st.trump ? c.r + 30 : c.r; }
+function balLegal(st, seat) {
+  const hand = st.hands[seat];
+  if (!st.trick.length) return hand.slice();
+  const led = st.trick[0].c.s;
+  const follow = hand.filter(function (c) { return c.s === led; });
+  return follow.length ? follow : hand.slice();
+}
+function balPlay(st, seat, c) {
+  if (st.phase !== 'play') return 'not-playing';
+  if (seat !== st.turn) return 'not-your-turn';
+  if (st.trick.length >= 4) return 'trick-full';
+  if (!c || !(c.s >= 0 && c.s <= 3) || !(c.r >= 7 && c.r <= 14)) return 'bad-card';
+  const legal = balLegal(st, seat);
+  if (!legal.some(function (x) { return x.r === c.r && x.s === c.s; })) return 'illegal-card';
+  let idx = -1;
+  for (let i = 0; i < st.hands[seat].length; i++) if (st.hands[seat][i].r === c.r && st.hands[seat][i].s === c.s) { idx = i; break; }
+  st.hands[seat].splice(idx, 1);
+  st.trick.push({ seat: seat, c: { r: c.r, s: c.s } });
+  st.turn = (st.turn + 1) % 4;
+  if (st.trick.length === 4) balFinishTrick(st);
+  return null;
+}
+function balFinishTrick(st) {
+  let best = st.trick[0];
+  for (let i = 1; i < st.trick.length; i++) if (balPower(st, st.trick[i].c) > balPower(st, best.c)) best = st.trick[i];
+  const w = best.seat, t = w % 2;
+  let p = 0;
+  for (let i = 0; i < st.trick.length; i++) p += (BAL_PTS[st.trick[i].c.r] || 0);
+  st.trickPts[t] += p;
+  st.tricks[t]++;
+  if (st.trump >= 0) {
+    for (let i = 0; i < st.trick.length; i++) {
+      const x = st.trick[i];
+      if (x.c.s === st.trump && (x.c.r === 13 || x.c.r === 12)) st.baloot[t] = (st.baloot[t] || 0) + 1;
+    }
+  }
+  st.lastWinner = w;
+  st.trick = []; st.turn = w; st.lead = w;
+  if (st.hands[0].length === 0) balScore(st);
+}
+function balScore(st) {
+  const hakimTeam = st.hakim % 2, other = 1 - hakimTeam;
+  if (st.lastWinner >= 0) st.trickPts[st.lastWinner % 2] += 10;
+  const balootTeam = st.baloot[hakimTeam] >= 2 ? hakimTeam : (st.baloot[other] >= 2 ? other : -1);
+  if (balootTeam >= 0) st.trickPts[balootTeam] += 20;
+  const a = st.trickPts[hakimTeam], b = st.trickPts[other];
+  if (a > b) st.pts[hakimTeam] += a;
+  else st.pts[other] += a + b;
+  if (st.pts[0] >= BAL_TARGET || st.pts[1] >= BAL_TARGET) {
+    st.over = true;
+    st.res = st.pts[0] >= BAL_TARGET ? (st.pts[0] >= st.pts[1] ? 'W0' : 'W1') : 'W1';
+    return;
+  }
+  st.dealer = (st.dealer + 1) % 4;
+  balDeal(st);
+}
+function balReplay(seed, actions) {
+  const st = balNew(seed);
+  balDeal(st);
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i] || {};
+    const seat = Number(a.s);
+    let err = null;
+    if (a.k === 'bid') err = balBid(st, seat, a.b || { type: 'pass' });
+    else if (a.k === 'play') err = balPlay(st, seat, a.c);
+    else err = 'bad-action';
+    if (err) return null;
+    if (st.over) break;
+  }
+  return st;
+}
+
 async function appendRoom(ns, code, seat, act) {
   return withRoomLock(ns + ':' + code, async function () {
     const r = await roomReq(ns, 'room-' + code, 'GET');
@@ -704,6 +838,41 @@ async function handle(path, body, req) {
       if (doc.res) return { status: 409, json: { error: 'over' } };
       const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
       const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
+      if (g === 'baloot') {
+        let seatIdx = -1;
+        if (code === hostId) seatIdx = 0;
+        else if (code === guestId) seatIdx = 1;
+        else {
+          const ssB = Array.isArray(doc.seats) ? doc.seats : [];
+          for (let si = 0; si < ssB.length; si++) if (ssB[si] && String(ssB[si].id).toUpperCase() === code) { seatIdx = si; break; }
+        }
+        if (seatIdx < 0) return { status: 403, json: { error: 'not-a-player' } };
+        doc.log = Array.isArray(doc.log) ? doc.log : [];
+        const stb = balReplay(Number(doc.seed) || 0, doc.log);
+        if (!stb) return { status: 409, json: { error: 'bad-history' } };
+        if (stb.over) return { status: 409, json: { error: 'over' } };
+        const actB = { k: clean(body.k, 8), s: seatIdx };
+        let errB = null;
+        if (actB.k === 'bid') {
+          const ch = body.b || { type: 'pass' };
+          actB.b = { type: clean(ch.type, 8) };
+          if (actB.b.type === 'suit') actB.b.suit = Number(ch.suit);
+          errB = balBid(stb, seatIdx, actB.b);
+        } else if (actB.k === 'play') {
+          actB.c = { s: Number(body.c && body.c.s), r: Number(body.c && body.c.r) };
+          errB = balPlay(stb, seatIdx, actB.c);
+        } else errB = 'bad-action';
+        if (errB) return { status: 409, json: { error: errB } };
+        doc.log.push(actB);
+        doc.turn = stb.turn;
+        if (stb.over && stb.res) { doc.res = stb.res; doc.resBy = 'srv'; doc.resN = doc.log.length; }
+        doc.seq = (Number(doc.seq) || 0) + 1;
+        const rawB = JSON.stringify(doc);
+        if (rawB.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+        const wB = await roomReq(ns, 'room-' + rc, 'POST', doc);
+        if (wB.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+        return { status: 200, json: { ok: true, n: doc.log.length, res: doc.res || null, turn: stb.turn, phase: stb.phase } };
+      }
       if (g === 'tarneeb') {
         const mySeat = code === hostId ? 0 : (code === guestId ? 1 : -1);
         if (mySeat < 0) {
@@ -925,6 +1094,19 @@ async function handle(path, body, req) {
         }
         if (mySeat < 0) return { status: 403, json: { error: 'not-a-player' } };
         winner = (doc.res === 'W' + (mySeat % 2)) ? code : '__other__';
+      } else if (doc.g === 'baloot') {
+        if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
+        let mySeatB = -1;
+        if (code === hostId) mySeatB = 0;
+        else if (code === guestId) mySeatB = 1;
+        else {
+          const ss2 = Array.isArray(doc.seats) ? doc.seats : [];
+          for (let i = 0; i < ss2.length; i++) {
+            if (ss2[i] && String(ss2[i].id).toUpperCase() === code) { mySeatB = i; break; }
+          }
+        }
+        if (mySeatB < 0) return { status: 403, json: { error: 'not-a-player' } };
+        winner = (doc.res === 'W' + (mySeatB % 2)) ? code : '__other__';
       } else if (doc.g === 'domino') {
         if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
         if (doc.res === 'W0') winner = hostId;
