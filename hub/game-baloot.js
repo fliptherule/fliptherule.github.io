@@ -336,6 +336,11 @@ PlayBox.register({
     /* ---------------- تحدي صاحبك: غرفة ٤ مقاعد ---------------- */
     function R() { return window.PB_ROOM || null; }
     function myId() { var r = R(); return r && r.me ? r.me.id : ''; }
+    /* المقعد على السيرفر = المقعد المحلي + مقعدي أنا */
+    function sameId(a, b) { return String(a || '').toUpperCase() === String(b || '').toUpperCase(); }
+    function srvSeat(localSeat) { return ((localSeat || 0) + (net.mySeat || 0)) % 4; }
+    /* صاحب الغرفة بس بيبعت حركات الكمبيوتر — منع سباق مزدوج */
+    function pushAi(a) { if (net.on && net.isHost && !net.rebuilding && !net.stale) pushAction(a); }
     function myName() { var r = R(); return r && r.me ? r.me.name : 'لاعب'; }
     function seatName(i) { var w = net.seats[i]; return w ? (w.name || 'لاعب') : 'فاضي'; }
 
@@ -345,7 +350,7 @@ PlayBox.register({
       var canonical = (localSeat + net.mySeat) % 4;
       var who = net.seats[canonical];
       if (!who) return 'ai';
-      if (who.id === myId()) return 'me';
+      if (sameId(who.id, myId())) return 'me';
       return 'wait';
     }
 
@@ -353,15 +358,19 @@ PlayBox.register({
     function aiAdvance() {
       for (var g = 0; g < 500; g++) {
         if (over) return;
+        var online = net.on && !net.rebuilding;
         if (S.phase === 'bid') {
           if (seatKind(S.bidder) !== 'ai') return;
-          doBid(S.bidder, aiBid(S.bidder));
+          var ch = aiBid(S.bidder);
+          if (online) { pushAi({ k: 'bid', s: srvSeat(S.bidder), v: ch }); return; }
+          doBid(S.bidder, ch);
           continue;
         }
         if (S.phase === 'play') {
           if (seatKind(S.turn) !== 'ai') return;
           var c = aiPlay(S.turn);
           if (!c) return;
+          if (online) { pushAi({ k: 'play', s: srvSeat(S.turn), c: { r: c.r, s: c.s } }); return; }
           playCard(S.turn, c);
           continue;
         }
@@ -392,7 +401,7 @@ PlayBox.register({
       if (!r || !net.on || !r.act || net.rebuilding) return;
       var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
       r.act(net.code, 'baloot', a, 'hub').then(function (res) {
-        if (!res || !res.ok) { api.toast('الحركة مابعتتش — جرّب تاني'); return; }
+        if (!res || !res.ok) { api.toast('الحركة مابعتتش — بعيد المزامنة'); setTimeout(poll, 200); return; }
         setTimeout(poll, 250);
       }).catch(function () { api.toast('الحركة مابعتتش — جرّب تاني'); });
     }
@@ -405,15 +414,17 @@ PlayBox.register({
       try {
         over = false; busy = false; aiTick = 0;
         newMatch();
-        aiAdvance();
+        /* أونلاين: بنطبق اللي في السجل بس — الكمبيوتر بيتحرك عن طريق السيرفر */
+        if (!net.on) aiAdvance();
         for (var i = 0; i < log.length; i++) {
           busy = false;
           try { applyAction(log[i]); } catch (e) { console.warn('PB baloot replay skip', log[i] && log[i].k, e && e.message); }
-          aiAdvance();
+          if (!net.on) aiAdvance();
         }
         ok = validState();
       } catch (e) { console.warn('PB baloot replay failed', e && e.message); ok = false; }
       net.rebuilding = false;
+      if (ok && net.on) setTimeout(function () { try { aiAdvance(); } catch (e) {} }, 60);
       if (!ok) { S = prev; over = prevOver; net.stale = true; render(); return false; }
       net.stale = false;
       net.logLen = log.length;
@@ -495,11 +506,11 @@ PlayBox.register({
       var r = R();
       if (!r) return;
       var doc = L.doc;
-      net.on = true; net.isHost = !!(doc.host && doc.host.id === myId()); net.code = L.code; net.doc = doc;
+      net.on = true; net.isHost = !!(doc.host && sameId(doc.host.id, myId())); net.code = L.code; net.doc = doc;
       net.seats = doc.seats || [{ id: doc.host.id, name: doc.host.name }, null, null, null];
       net.seed = doc.seed;
       function freeSeat() {
-        for (var i = 0; i < 4; i++) if (net.seats[i] && net.seats[i].id === myId()) return i;
+        for (var i = 0; i < 4; i++) if (net.seats[i] && sameId(net.seats[i].id, myId())) return i;
         for (var j = 1; j < 4; j++) if (!net.seats[j]) return j;
         return -1;
       }
@@ -515,7 +526,7 @@ PlayBox.register({
         r.get(L.code, 'hub').then(function (d) {
           if (!d || !d.seats) return;
           var mine = -1;
-          for (var i = 0; i < 4; i++) if (d.seats[i] && d.seats[i].id === myId()) mine = i;
+          for (var i = 0; i < 4; i++) if (d.seats[i] && sameId(d.seats[i].id, myId())) mine = i;
           if (mine >= 0) { net.seats = d.seats; net.mySeat = mine; if (net.started) render(); return; }
           net.seats = d.seats;
           var free = freeSeat();
