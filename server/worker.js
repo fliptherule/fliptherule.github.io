@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.224000';
+const BUILD = '2027.01.01.225000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -855,6 +855,17 @@ async function handle(path, body, req) {
         return { status: 200, json: { needPin: true } };
       }
     }
+    /* حساب قديم من غير PIN: الجهاز الأول اللي استخدم الحساب هو الجهاز الموثوق الوحيد.
+       أي جهاز تاني ممنوع ياخد جلسة قبل ما الحماية تتفعّل — وإلا أي حد يعرف الكود يسبق صاحبه. */
+    if (p && !p.pin && devHash) {
+      let firstDev = '';
+      try {
+        await ensureDevSchema();
+        const fd = await q('SELECT dev FROM devices WHERE code=? ORDER BY created ASC LIMIT 1', [code]);
+        firstDev = fd && fd.length ? String(fd[0].dev || '') : '';
+      } catch (e) { firstDev = ''; }
+      if (firstDev && firstDev !== devHash) return { status: 403, json: { error: 'pin-required' } };
+    }
     if (devHash) {
       try {
         await ensureDevSchema();
@@ -1261,6 +1272,18 @@ async function handle(path, body, req) {
   if (path === '/pin/set') {
     const pin = String(body.pin || '');
     if (!/^\d{6,8}$/.test(pin)) return { status: 400, json: { error: 'bad-pin-format' } };
+    if (!me.pin) {
+      /* أول تفعيل للحماية لازم يكون من الجهاز الموثوق بتاع الحساب */
+      const dvT = clean(body.dev, 80);
+      if (!dvT) return { status: 403, json: { error: 'need-device' } };
+      let firstDevT = '';
+      try {
+        await ensureDevSchema();
+        const fdt = await q('SELECT dev FROM devices WHERE code=? ORDER BY created ASC LIMIT 1', [code]);
+        firstDevT = fdt && fdt.length ? String(fdt[0].dev || '') : '';
+      } catch (e) { firstDevT = ''; }
+      if (firstDevT && firstDevT !== await sha256hex(dvT)) return { status: 403, json: { error: 'not-trusted-device' } };
+    }
     if (me.pin) {
       const cur = String(body.cur || '');
       if (!cur) return { status: 403, json: { error: 'need-current-pin' } };
