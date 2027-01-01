@@ -402,8 +402,10 @@ async function handle(path, body, req) {
         if (exists && cur.json.g === 'ttt') {
           /* في إكس-أو الحقول دي بتتكتب من السيرفر بس — أي محاولة من العميل تتجاهل */
           const keepSrv = ['moves', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq'];
+          const joiningGuest = !cur.json.guest && doc.guest && String(doc.guest.id).toUpperCase() === code;
           for (let si = 0; si < keepSrv.length; si++) {
             const kk = keepSrv[si];
+            if (kk === 'guest' && joiningGuest) continue;
             if (cur.json[kk] !== undefined) doc[kk] = cur.json[kk]; else delete doc[kk];
           }
         }
