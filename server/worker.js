@@ -293,6 +293,116 @@ function withRoomLock(key, fn) {
   return next;
 }
 
+
+/* ---------- محرك الدومينو على السيرفر: نفس قواعد اللعبة، والنتيجة بتتطلع هنا ---------- */
+function domRng(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function domDeck(seed) {
+  const arr = [];
+  for (let a = 0; a <= 6; a++) for (let b = 0; b <= a; b++) arr.push([a, b]);
+  const rnd = domRng((seed >>> 0) || 1);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+function domPips(t) { return t[0] + t[1]; }
+function domHandPips(h) { let n = 0; for (let i = 0; i < h.length; i++) n += domPips(h[i]); return n; }
+function domSame(a, b) { return a && b && a[0] === b[0] && a[1] === b[1]; }
+function domNew(seed) {
+  const d = domDeck(seed);
+  return { hands: [d.slice(0, 7), d.slice(7, 14)], bone: d.slice(14), chain: [], left: null, right: null, turn: 0, passes: 0, over: false, result: null };
+}
+function domPlayable(st, seat) {
+  const h = st.hands[seat];
+  if (st.left === null) return h.length > 0;
+  for (let i = 0; i < h.length; i++) {
+    const t = h[i];
+    if (t[0] === st.left || t[1] === st.left || t[0] === st.right || t[1] === st.right) return true;
+  }
+  return false;
+}
+function domFinish(st, winnerSeat) {
+  if (st.over) return;
+  st.over = true;
+  if (winnerSeat === null) {
+    const p0 = domHandPips(st.hands[0]), p1 = domHandPips(st.hands[1]);
+    if (p0 === p1) st.result = 'D';
+    else st.result = (p0 < p1 ? 'W0' : 'W1');
+  } else {
+    st.result = winnerSeat === 0 ? 'W0' : 'W1';
+  }
+}
+/* تطبيق حركة واحدة مع التحقق منها — بترجع رسالة خطأ أو null */
+function domApply(st, m) {
+  if (st.over) return 'over';
+  const seat = Number(m && m.w);
+  if (seat !== 0 && seat !== 1) return 'bad-seat';
+  if (seat !== st.turn) return 'not-your-turn';
+  if (m.k === 'p') {
+    const t = m.t;
+    if (!Array.isArray(t) || t.length !== 2) return 'bad-tile';
+    const a = Number(t[0]), b = Number(t[1]);
+    if (!(a >= 0 && a <= 6 && b >= 0 && b <= 6)) return 'bad-tile';
+    const tile = a >= b ? [a, b] : [b, a];
+    let idx = -1;
+    for (let i = 0; i < st.hands[seat].length; i++) if (domSame(st.hands[seat][i], tile)) { idx = i; break; }
+    if (idx < 0) return 'tile-not-in-hand';
+    if (st.left !== null) {
+      const fits = (tile[0] === st.left || tile[1] === st.left || tile[0] === st.right || tile[1] === st.right);
+      if (!fits) return 'tile-does-not-fit';
+    }
+    st.hands[seat].splice(idx, 1);
+    if (st.chain.length === 0) {
+      st.chain.push([tile[0], tile[1]]);
+      st.left = tile[0]; st.right = tile[1];
+    } else {
+      const side = (m.s === 'R') ? 'R' : 'L';
+      if (side === 'R') {
+        const laid = (tile[0] === st.right) ? [tile[0], tile[1]] : [tile[1], tile[0]];
+        st.chain.push(laid); st.right = laid[1];
+      } else {
+        const laid2 = (tile[1] === st.left) ? [tile[0], tile[1]] : [tile[1], tile[0]];
+        st.chain.unshift(laid2); st.left = laid2[0];
+      }
+    }
+    st.passes = 0;
+    st.turn = 1 - seat;
+    if (!st.hands[seat].length) domFinish(st, seat);
+    return null;
+  }
+  if (m.k === 'd') {
+    if (!st.bone.length) return 'bone-empty';
+    if (domPlayable(st, seat)) return 'still-have-a-move';
+    st.hands[seat].push(st.bone.shift());
+    return null;
+  }
+  if (m.k === 'pass') {
+    if (domPlayable(st, seat)) return 'still-have-a-move';
+    if (st.bone.length) return 'must-draw';
+    st.passes++;
+    st.turn = 1 - seat;
+    if (st.passes >= 2) domFinish(st, null);
+    return null;
+  }
+  return 'bad-move';
+}
+function domReplay(seed, moves) {
+  const st = domNew(seed);
+  for (let i = 0; i < moves.length; i++) {
+    const err = domApply(st, moves[i]);
+    if (err) return null;
+  }
+  return st;
+}
+
 async function appendRoom(ns, code, seat, act) {
   return withRoomLock(ns + ':' + code, async function () {
     const r = await roomReq(ns, 'room-' + code, 'GET');
@@ -399,9 +509,9 @@ async function handle(path, body, req) {
             if (doc[kk] === undefined && cur.json[kk] !== undefined) doc[kk] = cur.json[kk];
           }
         }
-        if (exists && cur.json.g === 'ttt') {
+        if (exists && (cur.json.g === 'ttt' || cur.json.g === 'domino')) {
           /* في إكس-أو الحقول دي بتتكتب من السيرفر بس — أي محاولة من العميل تتجاهل */
-          const keepSrv = ['moves', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq'];
+          const keepSrv = ['moves', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq', 'seed'];
           const joiningGuest = !cur.json.guest && doc.guest && String(doc.guest.id).toUpperCase() === code;
           for (let si = 0; si < keepSrv.length; si++) {
             const kk = keepSrv[si];
@@ -463,6 +573,32 @@ async function handle(path, body, req) {
       if (doc.res) return { status: 409, json: { error: 'over' } };
       const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
       const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
+      if (g === 'domino') {
+        const mySeat = code === hostId ? 0 : (code === guestId ? 1 : -1);
+        if (mySeat < 0) return { status: 403, json: { error: 'not-a-player' } };
+        doc.moves = Array.isArray(doc.moves) ? doc.moves : [];
+        const st = domReplay(Number(doc.seed) || 0, doc.moves);
+        if (!st) return { status: 409, json: { error: 'bad-history' } };
+        if (st.over) return { status: 409, json: { error: 'over' } };
+        const mv = { k: clean(body.k, 8), w: mySeat };
+        if (mv.k === 'p') {
+          const t = body.t;
+          if (!Array.isArray(t) || t.length !== 2) return { status: 400, json: { error: 'bad-tile' } };
+          mv.t = [Number(t[0]), Number(t[1])];
+          mv.s = (body.s === 'R') ? 'R' : 'L';
+        }
+        const err = domApply(st, mv);
+        if (err) return { status: 409, json: { error: err } };
+        doc.moves.push(mv);
+        doc.turn = st.turn;
+        if (st.over && st.result) { doc.res = st.result; doc.resBy = 'srv'; doc.resN = doc.moves.length; }
+        doc.seq = (Number(doc.seq) || 0) + 1;
+        const raw2 = JSON.stringify(doc);
+        if (raw2.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+        const w2 = await roomReq(ns, 'room-' + rc, 'POST', doc);
+        if (w2.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+        return { status: 200, json: { ok: true, n: doc.moves.length, res: doc.res || null, turn: st.turn } };
+      }
       const mine = code === hostId ? 'X' : (code === guestId ? 'O' : '');
       if (!mine) return { status: 403, json: { error: 'not-a-player' } };
       if (doc.turn && doc.turn !== mine) return { status: 409, json: { error: 'not-your-turn' } };
@@ -604,6 +740,10 @@ async function handle(path, body, req) {
       if (doc.g === 'ttt') {
         if (doc.res === 'X') winner = hostId;
         else if (doc.res === 'O') winner = guestId;
+      } else if (doc.g === 'domino') {
+        if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
+        if (doc.res === 'W0') winner = hostId;
+        else if (doc.res === 'W1') winner = guestId;
       } else {
         return { status: 501, json: { error: 'not-verified-game' } };
       }
