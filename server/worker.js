@@ -391,10 +391,14 @@ async function handle(path, body, req) {
 export default {
   async fetch(request, env) {
     if (!booted) {
-      const g = globalThis;
-      g.process = g.process || {};
-      g.process.env = env || {};
-      booted = boot(env);
+      try {
+        const g = globalThis;
+        g.process = g.process || {};
+        g.process.env = env || {};
+        booted = boot(env);
+      } catch (e) {
+        return new Response(JSON.stringify({ error: 'boot', detail: String(e && (e.stack || e.message) || e).slice(0, 500) }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      }
     }
     const url = new URL(request.url);
     const cors = {
@@ -414,8 +418,9 @@ export default {
       console.log(path + ' ' + out.status + ' ' + (Date.now() - t0) + 'ms');
       return new Response(JSON.stringify(out.json), { status: out.status, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
     } catch (e) {
-      console.log(path + ' 502 ' + String(e.message || e));
-      return new Response(JSON.stringify({ error: 'upstream' }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+      const det = String(e && (e.stack || e.message) || e).slice(0, 500);
+      console.log(path + ' 502 ' + det);
+      return new Response(JSON.stringify({ error: 'upstream', detail: det }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
     }
   }
 };
