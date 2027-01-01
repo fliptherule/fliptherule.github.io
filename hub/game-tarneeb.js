@@ -759,6 +759,21 @@ PlayBox.register({
         if (doc) {
           net.doc = doc;
           net.seats = doc.seats || net.seats;
+          /* لو حد تاني خد مقعدي بالغلط، نرجع ناخد مقعد فاضي لوحدنا */
+          if (!net.isHost && net.seats && net.seats.length) {
+            var mineNow = -1;
+            for (var q = 0; q < 4; q++) if (net.seats[q] && net.seats[q].id === myId()) mineNow = q;
+            if (mineNow < 0) {
+              var freeNow = -1;
+              for (var w = 1; w < 4; w++) if (!net.seats[w]) { freeNow = w; break; }
+              if (freeNow >= 0) {
+                net.mySeat = freeNow;
+                net.seats[freeNow] = { id: myId(), name: myName() };
+                doc.seats = net.seats;
+                r.put(net.code, doc, 'hub');
+              }
+            } else if (mineNow !== net.mySeat) { net.mySeat = mineNow; }
+          }
           if (!net.started && doc.started) { startGame(); return; }
           if (!net.started) {
             showWaiting();
