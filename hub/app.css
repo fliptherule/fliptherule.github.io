@@ -336,7 +336,7 @@ h1,h2,h3,h4,p{margin:0}
 
 /* ================= chess ================= */
 .chwrap{position:relative;width:100%;max-width:360px}
-.chboard{display:grid;grid-template-columns:repeat(8,1fr);border-radius:14px;overflow:hidden;border:1px solid var(--line-2);box-shadow:0 14px 34px -16px rgba(0,0,0,.9)}
+.chboard{direction:ltr;display:grid;grid-template-columns:repeat(8,1fr);border-radius:14px;overflow:hidden;border:1px solid var(--line-2);box-shadow:0 14px 34px -16px rgba(0,0,0,.9)}
 .chsq{position:relative;aspect-ratio:1;display:grid;place-items:center;padding:0;border:0}
 .chsq.light{background:#9C8AD3}
 .chsq.dark{background:#4B3592}
