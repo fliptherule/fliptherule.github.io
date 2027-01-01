@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.205000';
+const BUILD = '2027.01.01.205500';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -911,6 +911,8 @@ async function handle(path, body, req) {
 
   /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
   if (path.indexOf('/room/') === 0) {
+    /* تحويل المعرّفات لـhandles في القراءة بيتفعّل بس لما العميل يبعت hh:1 (نسخة جديدة) */
+    const readHandles = Number(body.hh) === 1;
     const ns = clean(body.ns, 10) || 'hub';
     const rc = clean(body.code, 12).toUpperCase();
     if (!ROOM_NS[ns]) return { status: 400, json: { error: 'bad-ns' } };
@@ -921,14 +923,15 @@ async function handle(path, body, req) {
       if (r.status !== 200 || !r.json) return { status: 404, json: null };
       const d = r.json;
       const members = Array.isArray(d.members) ? d.members : [];
-      if (members.indexOf(code) >= 0) return { status: 200, json: await roomPublic(d) };
+      if (members.indexOf(code) >= 0) return { status: 200, json: (readHandles ? await roomPublic(d) : d) };
       const seats = Array.isArray(d.seats) ? d.seats : [];
       const free = seats.length < 4 || seats.some(function (x) { return !x; });
       const iv = clean(body.iv, 32);
       if (!d.invite || !iv || iv !== d.invite) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
-      return { status: 200, json: await roomPublic({ g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
-        seed: d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp }) };
+      const proj = { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
+        seed: d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp };
+      return { status: 200, json: (readHandles ? await roomPublic(proj) : proj) };
     }
     if (which === 'put' || which === 'create') {
       const doc = await roomCodes(body.doc);
