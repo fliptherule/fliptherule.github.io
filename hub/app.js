@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.123820';
-  var BUILT_AT = '2027-01-01 12:38';
+  var BUILD = 'v2027.01.01.125025';
+  var BUILT_AT = '2027-01-01 12:50';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -498,6 +498,7 @@
   var ROOM_TTL = 24 * 60 * 60 * 1000;
   var activeCh = null;
   var roomErr = '';
+  var roomAuthFail = false;
   var roomLoading = false;
 
   function roomCode() {
@@ -506,22 +507,37 @@
     return out;
   }
   /* كل نداءات الغرف بتمر على السيرفر الوسيط — مفيش مفتاح ولا اتصال مباشر من المتصفح */
+  /* نداء غرفة: لو الجلسة رفضت (401) بنجدد التوكن لوحده ونحاول تاني — ولو فشل برضه بنقول للمستخدم إن جلسته انتهت */
+  function roomCall(path, body) {
+    return apiCall(path, body).then(function (res) {
+      if (res.status !== 401) return res;
+      state.token = ''; state.tokenFor = ''; save();
+      return ensureSession().then(function (ok) {
+        if (!ok) return res;
+        return apiCall(path, body);
+      });
+    });
+  }
   function roomGet(code, ns) {
+    roomAuthFail = false;
     return ensureSession().then(function (ok) {
-      if (!ok) return null;
-      return apiCall('/room/get', { ns: ns || 'hub', code: code }).then(function (res) {
+      if (!ok) { roomAuthFail = true; sessionFail(); return null; }
+      return roomCall('/room/get', { ns: ns || 'hub', code: code }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return null; }
         roomBusy = false;
+        if (res.status === 401) { roomAuthFail = true; sessionFail(); return null; }
         return res.status === 200 ? res.json : null;
       });
     });
   }
   function roomPut(code, doc, ns) {
+    roomAuthFail = false;
     return ensureSession().then(function (ok) {
-      if (!ok) return false;
-      return apiCall('/room/put', { ns: ns || 'hub', code: code, doc: doc }).then(function (res) {
+      if (!ok) { roomAuthFail = true; sessionFail(); return false; }
+      return roomCall('/room/put', { ns: ns || 'hub', code: code, doc: doc }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return false; }
         roomBusy = false;
+        if (res.status === 401) { roomAuthFail = true; sessionFail(); return false; }
         return res.status === 200 && res.json && res.json.ok;
       });
     });
@@ -590,7 +606,7 @@
       guest: null, created: Date.now(), exp: Date.now() + ROOM_TTL, v: 1
     };
     return roomPut(code, doc, roomNs(gid)).then(function (ok) {
-      if (!ok) return { ok: false, msg: 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني' };
+      if (!ok) return { ok: false, msg: roomAuthFail ? 'جلستك انتهت — حدّث الصفحة' : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني' };
       state.rooms.unshift({ code: code, g: gid, at: Date.now() });
       state.rooms = state.rooms.slice(0, 10);
       save();
@@ -1794,6 +1810,8 @@
     code: roomCode, link: challengeLink, share: shareLink,
     ns: roomNs, sweep: sweepRooms, remember: rememberRoom, last: lastRoom,
     busy: function () { return roomBusy; },
+    authFail: function () { return roomAuthFail; },
+    authMsg: 'جلستك انتهت — حدّث الصفحة',
     busyMsg: 'الخدمة مشغولة دلوقتي — العب مع الكمبيوتر وجرّب تاني بعد شوية',
     me: state.player
   };
