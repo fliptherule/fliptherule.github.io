@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.220000';
+const BUILD = '2027.01.01.221000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -645,6 +645,17 @@ function tarScore(st) {
   st.dealer = (st.dealer + 1) % 4;
   tarDeal(st);
 }
+/* مقعد فاضي فعلًا = مش صاحب الغرفة (0) ولا الضيف (1) ولا عضو في seats.
+   من غير الخريطة دي، المقعدين 0 و1 مش موجودين في seats فبيتحسبوا فاضيين،
+   وأي عضو يقدر يبعت حركة باسم لاعب تاني. */
+function seatIsFree(doc, i, hostId, guestId) {
+  if (i === 0) return false;
+  if (i === 1 && guestId) return false;
+  const seats = Array.isArray(doc.seats) ? doc.seats : [];
+  const s = seats[i];
+  return !s || !s.id;
+}
+
 function tarReplay(seed, actions) {
   const st = tarNew(seed);
   tarDeal(st);
@@ -1076,8 +1087,8 @@ async function handle(path, body, req) {
         {
           const claimB = Number(body.s);
           if (Number.isInteger(claimB) && claimB >= 0 && claimB < 4 && claimB !== seatIdx) {
-            const occB = (Array.isArray(doc.seats) ? doc.seats : [])[claimB];
-            if (!occB) seatIdx = claimB;
+            if (!seatIsFree(doc, claimB, hostId, guestId)) return { status: 403, json: { error: 'not-your-seat' } };
+            seatIdx = claimB;
           }
         }
         doc.log = Array.isArray(doc.log) ? doc.log : [];
@@ -1127,8 +1138,8 @@ async function handle(path, body, req) {
         {
           const claimT = Number(body.s);
           if (Number.isInteger(claimT) && claimT >= 0 && claimT < 4 && claimT !== seatIdx) {
-            const occT = (Array.isArray(doc.seats) ? doc.seats : [])[claimT];
-            if (!occT) seatIdx = claimT;
+            if (!seatIsFree(doc, claimT, hostId, guestId)) return { status: 403, json: { error: 'not-your-seat' } };
+            seatIdx = claimT;
           }
         }
         doc.log = Array.isArray(doc.log) ? doc.log : [];
