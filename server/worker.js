@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.243000';
+const BUILD = '2027.01.01.244000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1151,7 +1151,7 @@ document.getElementById('go').onclick=function(){
         await ensureBetaSchema();
         const th = await getFlag('setup_token_hash');
         const tex = Number(await getFlag('setup_exp') || 0);
-        okTok = !!th && tex > Date.now() && (await sha256hex('setup|' + t2)) === th;
+        okTok = !!th && tex > Date.now() && (await sha256hex(t2)) === th;
       }
       if (!okTok) return { status: 403, json: { error: 'no-token' } };
       if (path === '/admin/lock') {
@@ -1178,7 +1178,7 @@ document.getElementById('go').onclick=function(){
         await ensureBetaSchema();
         const th3 = await getFlag('setup_token_hash');
         const tex3 = Number(await getFlag('setup_exp') || 0);
-        ok3 = !!th3 && tex3 > Date.now() && (await sha256hex('setup|' + t3)) === th3;
+        ok3 = !!th3 && tex3 > Date.now() && (await sha256hex(t3)) === th3;
       }
       if (!ok3) return { status: 403, json: { error: 'no-token' } };
       if (path === '/admin/audit') {
