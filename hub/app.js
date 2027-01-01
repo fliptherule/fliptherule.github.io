@@ -624,7 +624,7 @@
     var code = roomCode();
     var doc = {
       g: gid, seed: Math.floor(Math.random() * 2147483647), n: 10,
-      host: { id: state.player.id, name: state.player.name, score: null },
+      host: { id: roomMeId(), name: state.player.name, score: null },
       guest: null, created: Date.now(), exp: Date.now() + ROOM_TTL, v: 1
     };
     return roomPut(code, doc, roomNs(gid)).then(function (ok) {
@@ -677,7 +677,7 @@
     if (!activeCh) return Promise.resolve(false);
     return roomGet(activeCh.code, activeCh.ns).then(function (doc) {
       if (!doc) return false;
-      var me = { id: state.player.id, name: state.player.name, score: score, at: Date.now() };
+      var me = { id: roomMeId(), name: state.player.name, score: score, at: Date.now() };
       if (doc.host && doc.host.id === state.player.id) doc.host = me;
       else if (!doc.guest || doc.guest.id === state.player.id) doc.guest = me;
       else return false;
@@ -699,6 +699,11 @@
   var socialErr = '';
   var apiBusyMsg = '';
 
+  /* هوية اللاعب في الغرف = المعرّف العام مش كود الدخول */
+  function roomMeId() {
+    var h = state.social && state.social.handle;
+    return h || state.player.id;
+  }
   function myCode() { return String(state.player.id || '').toUpperCase(); }
   function totalPts() {
     var sum = 0;
@@ -2068,7 +2073,7 @@
     authFail: function () { return roomAuthFail; },
     authMsg: 'جلستك انتهت — حدّث الصفحة',
     busyMsg: 'الخدمة مشغولة دلوقتي — العب مع الكمبيوتر وجرّب تاني بعد شوية',
-    me: state.player
+    me: { get id() { return roomMeId(); }, name: state.player.name }
   };
 
   /* الدومينو: ملف لوحده بيتحمّل من هنا عشان ما نحتاجش نعدّل index.html */
