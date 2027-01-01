@@ -732,7 +732,7 @@ PlayBox.register({
     /* الحركة بتروح للسيرفر وهو اللي بيديها رقم متسلسل — وكل الجلسات بتطبق بنفس الرقم ده */
     function pushAction(a) {
       var r = R();
-      if (!r || !net.on || !r.append) return;
+      if (!r || !net.on || !r.append || net.rebuilding) return;
       var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
       r.append(net.code, seat, a, 'hub').then(function (res) {
         if (!res || res.status !== 200 || !res.json || !res.json.ok) {
@@ -748,6 +748,30 @@ PlayBox.register({
       if (a.k === 'bid') doBid(local, a.v);
       else if (a.k === 'trump') chooseTrump(local, a.su);
       else if (a.k === 'play') playCard(local, a.c);
+    }
+
+    /* بصمة الحالة: لو حركة اتطبقت ومالغيرتش حاجة يبقى الجلسة مش متزامنة */
+    function sig() {
+      return [S.phase, S.turn, S.bidder, S.declarer, S.bid, S.trick.length, S.tricks[0], S.tricks[1],
+        S.hands[0].length, S.hands[1].length, S.hands[2].length, S.hands[3].length].join('|');
+    }
+
+    /* إعادة بناء الحالة من السجل من الأول — أضمن من مطاردة سبب كل رفض */
+    function rebuildFrom(log) {
+      net.rebuilding = true;
+      try {
+        over = false; busy = false;
+        newMatch();
+        net.applied = 0;
+        for (var i = 0; i < log.length; i++) {
+          var a = log[i];
+          net.applied = a.n || net.applied;
+          try { applyAction(a); } catch (e) { console.warn('PB tarneeb rebuild skip', a.k, a.n, e && e.message); }
+        }
+      } catch (e) { console.warn('PB tarneeb rebuild failed', e && e.message); }
+      net.rebuilding = false;
+      render();
+      step();
     }
 
     function poll() {
@@ -779,18 +803,34 @@ PlayBox.register({
             showWaiting();
           } else {
             var log = (doc.log || []).slice().sort(function (x, y) { return (x.n || 0) - (y.n || 0); });
-            for (var i = 0; i < log.length; i++) {
-              var a = log[i];
-              var an = a.n || 0;
-              if (an <= net.applied) continue;
-              net.applied = an;
-              applyAction(a);
+            if (net.forceRebuild) { net.forceRebuild = false; rebuildFrom(log); }
+            else {
+              var drift = false;
+              for (var i = 0; i < log.length; i++) {
+                var a = log[i];
+                var an = a.n || 0;
+                if (an <= net.applied) continue;
+                var before = sig();
+                net.applied = an;
+                try { applyAction(a); } catch (e) { console.warn('PB tarneeb rejected', a.k, an, e && e.message); }
+                if (sig() === before) {
+                  console.warn('PB tarneeb drift at', a.k, an, 'seat', a.s);
+                  drift = true;
+                  break;
+                }
+              }
+              if (drift) rebuildFrom(log);
             }
           }
         }
         net.pollT = setTimeout(poll, 4500);
       }).catch(function () { net.pollT = setTimeout(poll, 4500); });
     }
+
+    /* رجوع الجلسة من الخلفية: نعيد البناء من السجل بدل ما نفضل بحالة قديمة */
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && net.on && net.started) { net.forceRebuild = true; poll(); }
+    });
 
     root.addEventListener('click', function (e) {
       var mb = e.target.closest('[data-tnmode]');
