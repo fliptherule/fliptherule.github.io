@@ -137,7 +137,7 @@ PlayBox.register({
       '.dm-hand .dm-tile{cursor:pointer;border:2px solid transparent}' +
       '.dm-hand .dm-tile.ok{border-color:#41D6C3}' +
       '.dm-hand .dm-tile.dim{opacity:.38}' +
-      '.dm-chain{display:flex;gap:4px;overflow-x:auto;padding:10px 6px;background:rgba(0,0,0,.22);border-radius:12px;min-height:60px;align-items:center;direction:ltr}' +
+      '.dm-chain{display:flex;gap:4px;overflow-x:auto;padding:10px 6px;background:rgba(0,0,0,.22);border-radius:12px;min-height:60px;align-items:center;direction:ltr;width:100%;max-width:100%;box-sizing:border-box;align-self:stretch;min-width:0}' +
       '.dm-chain .dm-tile{flex:0 0 auto}' +
       '.dm-bar{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}' +
       '</style>' +
