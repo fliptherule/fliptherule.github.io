@@ -536,7 +536,7 @@
     roomAuthFail = false;
     return ensureSession().then(function (ok) {
       if (!ok) { if (sessionNetFail) { netFail(); } else { roomAuthFail = true; sessionFail(); } return null; }
-      return roomCall('/room/get', { ns: ns || 'hub', code: code, iv: roomInvite() }).then(function (res) {
+      return roomCall('/room/get', { ns: ns || 'hub', code: code, iv: roomInvite(), hh: 1 }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return null; }
         roomBusy = false;
         if (res.status === 401) { roomAuthFail = true; sessionFail(); return null; }
