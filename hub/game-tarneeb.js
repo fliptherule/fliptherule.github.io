@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0] };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []] };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -628,7 +628,7 @@ PlayBox.register({
       var prev = r.last ? r.last('hub') : null;
       var go = function (code, doc) {
         net.on = true; net.isHost = true; net.mySeat = 0; net.code = code; net.doc = doc;
-        net.seats = doc.seats; net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0];
+        net.seats = doc.seats; net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0]; net.sent = [[], [], [], []];
         netEl.style.display = 'block';
         showWaiting();
         poll();
@@ -676,7 +676,7 @@ PlayBox.register({
         r.remember(L.code, 'hub');
       }
       net.mySeat = seat;
-      net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0];
+      net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0]; net.sent = [[], [], [], []];
       netEl.style.display = 'block';
       if (doc.started) { startGame(); return; }
       showWaiting();
@@ -726,6 +726,8 @@ PlayBox.register({
       if (a.v !== undefined) entry.v = a.v;
       if (a.c) entry.c = a.c;
       if (a.su !== undefined) entry.su = a.su;
+      if (!net.sent[seat]) net.sent[seat] = [];
+      net.sent[seat][idx - 1] = entry;
       var tries = 0;
       function attempt() {
         r.get(net.code, 'hub').then(function (doc) {
@@ -741,6 +743,24 @@ PlayBox.register({
         }).catch(function () { if (tries++ < 4) setTimeout(attempt, 700); });
       }
       attempt();
+    }
+
+    /* لو كتابة حد ضاعت بسبب تعارض، صاحبها بيعيد بعتها من نسخته المحلية */
+    function repair(doc) {
+      var acts = ensureActs(doc), missing = false;
+      for (var seat = 0; seat < 4; seat++) {
+        var mineQ = net.sent[seat] || [];
+        var q = acts[seat];
+        var have = {};
+        for (var i = 0; i < q.length; i++) if (q[i]) have[q[i].i] = true;
+        for (var j = 0; j < mineQ.length; j++) {
+          var e = mineQ[j];
+          if (e && !have[e.i]) { q.push(e); missing = true; }
+        }
+        if (missing) q.sort(function (x, y) { return (x.i || 0) - (y.i || 0); });
+        missing = false;
+      }
+      return null;
     }
 
     /* المقعد المتوقع منه يلعب دلوقتي (بترقيم الغرفة) */
@@ -790,7 +810,12 @@ PlayBox.register({
           if (!net.started) {
             showWaiting();
           } else {
-            drain(ensureActs(doc));
+            var acts = ensureActs(doc);
+            var before = JSON.stringify([acts[0].length, acts[1].length, acts[2].length, acts[3].length]);
+            repair(doc);
+            var after = JSON.stringify([acts[0].length, acts[1].length, acts[2].length, acts[3].length]);
+            if (before !== after) r.put(net.code, doc, 'hub');
+            drain(acts);
             net.applied = net.seen[0] + net.seen[1] + net.seen[2] + net.seen[3];
           }
         }
