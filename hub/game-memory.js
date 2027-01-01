@@ -187,7 +187,7 @@ PlayBox.register({
       var doc = { g: 'memory', kind: 'live', seed: seed, host: { id: R.me.id, name: R.me.name }, guest: null,
         moves: [], turn: 'X', pairs: { X: 0, O: 0 }, res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
       R.put(code, doc, 'hub').then(function (ok) {
-        if (!ok) { api.toast(R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+        if (!ok) { api.toast(R.authFail() ? R.authMsg : R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
         R.remember(code, 'hub');
         online = true; mySeat = 'X'; appliedN = 0; turn = 'X'; myPairs = 0; oppPairs = 0;
         room = { code: code, ns: 'hub', doc: doc };
