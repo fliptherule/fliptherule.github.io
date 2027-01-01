@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v1.8';
-  var BUILT_AT = '2027-01-01 07:10';
+  var BUILD = 'v2027.01.01.0713';
+  var BUILT_AT = '2027-01-01 07:13';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -647,6 +647,70 @@
     toast(txt);
   }
 
+  /* ---------------- أصدقاء: بطاقة على نفس التخزين المجاني ---------------- */
+  var FRIEND_NS = 'friends';
+  function myCode() { return String(state.player.id || '').toUpperCase(); }
+  function totalPts() {
+    var sum = 0;
+    for (var k in state.bests) if (state.bests.hasOwnProperty(k)) sum += (state.bests[k].v || 0);
+    return Math.round(sum);
+  }
+  function publishCard(force) {
+    if (!navigator.onLine) return;
+    var now = Date.now();
+    if (!force && state.lastPub && now - state.lastPub < 10 * 60 * 1000) return;
+    state.lastPub = now;
+    save();
+    roomPut('player-' + myCode(), {
+      code: myCode(), name: state.player.name, lvl: level(),
+      pts: totalPts(), wins: totalWins(), updated: now, v: 1
+    }, FRIEND_NS);
+  }
+  function friendFind(code) {
+    var f = state.social.friends || [];
+    for (var i = 0; i < f.length; i++) if (f[i].code === code) return i;
+    return -1;
+  }
+  function friendUpsert(card) {
+    state.social.friends = state.social.friends || [];
+    var i = friendFind(card.code);
+    var row = { code: card.code, name: card.name || 'لاعب', lvl: card.lvl || 1, pts: card.pts || 0, at: Date.now() };
+    if (i >= 0) state.social.friends[i] = row; else state.social.friends.push(row);
+    save();
+  }
+  function addFriend(code) {
+    code = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (code.length < 4) return Promise.resolve({ ok: false, msg: 'الكود قصير — لازم ٤ حروف أو أرقام على الأقل' });
+    if (code === myCode()) return Promise.resolve({ ok: false, msg: 'ده كودك إنت — ابعت الكود لصاحبك وهو يضيفه' });
+    return roomGet('player-' + code, FRIEND_NS).then(function (card) {
+      if (!card || !card.code) return { ok: false, msg: 'مفيش حد بالكود ده. اتأكد إن صاحبك فتح التطبيق وهو متصل بالنت مرة واحدة على الأقل' };
+      friendUpsert(card);
+      return { ok: true, card: card };
+    });
+  }
+  function refreshFriends() {
+    var list = state.social.friends || [];
+    if (!list.length) return Promise.resolve(0);
+    var done = 0;
+    return Promise.all(list.map(function (f) {
+      return roomGet('player-' + f.code, FRIEND_NS).then(function (card) {
+        if (card && card.code) { friendUpsert(card); done++; }
+      });
+    })).then(function () { return done; });
+  }
+  function friendsRankHTML() {
+    var list = (state.social.friends || []).slice().sort(function (a, b) { return (b.pts || 0) - (a.pts || 0); });
+    if (!list.length) {
+      return '<div class="empty">لسه مفيش أصدقاء. ابعت كودك لصاحبك، أو اكتب كوده تحت.</div>';
+    }
+    return list.map(function (f, i) {
+      return '<div class="frow"><span class="fic">' + (i + 1) + '</span>' +
+        '<span class="fi"><b>' + f.name + '</b><span>Lv.' + f.lvl + ' · ' + f.pts + ' نقطة</span></span>' +
+        '<button class="ok" data-fch="' + f.code + '">تحدي</button>' +
+        '<button class="no" data-fdel="' + f.code + '">شيل</button></div>';
+    }).join('');
+  }
+
   function screenFriends() {
     var html = '<h1 class="screen-title">لعب جماعي</h1>';
 
@@ -684,7 +748,24 @@
         '<button class="btn accent" id="chShare">ابعت اللينك على واتساب</button></div>';
     }
 
-    html += '<div class="sec"><h2>اعمل تحدي جديد</h2></div>' +
+    html += '<div class="sec"><h2>أصدقائي</h2><span class="cnt">' + (state.social.friends || []).length + '</span></div>' +
+      '<div class="chcard" style="padding:12px 14px">' +
+        '<div class="chlbl" style="margin:0 0 6px">كودك — ابعت الرقم ده لصاحبك</div>' +
+        '<div style="display:flex;gap:8px;align-items:center">' +
+          '<b style="flex:1;direction:ltr;text-align:left;font-size:15px;letter-spacing:1px">' + myCode() + '</b>' +
+          '<button class="btn ghost sm" id="myCodeShare">ابعت الكود</button>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;margin-top:10px">' +
+          '<input id="friendCode" maxlength="24" placeholder="اكتب كود صاحبك" style="flex:1;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.25);color:#fff;padding:10px;font-size:13px;direction:ltr;text-align:left" />' +
+          '<button class="btn accent sm" id="friendAdd">ضيف</button>' +
+        '</div>' +
+        '<div class="fmsg bad" id="friendMsg" hidden></div>' +
+      '</div>' +
+      '<div id="friendsRank">' + friendsRankHTML() + '</div>' +
+      '<button class="btn ghost" id="friendsRefresh" style="margin-top:8px">حدّث نتايج أصدقائي</button>' +
+      '<div class="srvnote">الأرقام دي آخر حاجة صاحبك نشرها لما فتح التطبيق عنده وهو متصل بالنت. مفيش حساب على النت ولا مزامنة لحظية، ومفيش إشعار لما يلعب — كل واحد على جهازه، والتحديث بيحصل لما تدوس الزرار فوق.</div>' +
+
+      '<div class="sec"><h2>اعمل تحدي جديد</h2></div>' +
       '<div class="srvnote">بتختار لعبة، البلاي بوكس بتعمل غرفة على السيرفر فيها بذرة ثابتة — اللي يفتح اللينك ياخد نفس الأسئلة بالترتيب نفسه، ونتيجته بتتخزن في نفس الغرفة. الغرفة بتقعد ٢٤ ساعة وبعدها بتتمسح.</div>' +
       '<div class="chrow"><button class="chbtn" data-mk="quiz"><b>أسئلة</b><span>١٠ أسئلة</span></button>' +
       '<button class="chbtn" data-mk="emoji"><b>خمّن الإيموجي</b><span>١٠ إيموجي</span></button></div>' +
@@ -712,6 +793,56 @@
   }
 
   function wireFriends() {
+    var mc = document.getElementById('myCodeShare');
+    if (mc) mc.addEventListener('click', function () {
+      var txt = 'كودي على PlayBox: ' + myCode() + ' — ضيفني عندك في الأصدقاء';
+      if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
+      if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('الكود اتنسخ'); }).catch(function () { toast(txt); }); return; }
+      toast(txt);
+    });
+    var fa = document.getElementById('friendAdd');
+    if (fa) fa.addEventListener('click', function () {
+      var inp = document.getElementById('friendCode');
+      var msg = document.getElementById('friendMsg');
+      fa.disabled = true;
+      addFriend(inp && inp.value).then(function (r) {
+        fa.disabled = false;
+        if (!r.ok) { if (msg) { msg.hidden = false; msg.textContent = r.msg; } return; }
+        if (msg) msg.hidden = true;
+        if (inp) inp.value = '';
+        toast('اتضاف ' + r.card.name);
+        render('friends');
+      });
+    });
+    var fr = document.getElementById('friendsRefresh');
+    if (fr) fr.addEventListener('click', function () {
+      fr.disabled = true;
+      fr.textContent = 'بحدث…';
+      refreshFriends().then(function (n) {
+        fr.disabled = false;
+        fr.textContent = 'حدّث نتايج أصدقائي';
+        toast(n ? ('اتحدث ' + n + ' صاحب') : 'مفيش تحديث جديد');
+        render('friends');
+      });
+    });
+    view.querySelectorAll('[data-fdel]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var code = b.getAttribute('data-fdel');
+        var i = friendFind(code);
+        if (i >= 0) { state.social.friends.splice(i, 1); save(); render('friends'); }
+      });
+    });
+    view.querySelectorAll('[data-fch]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        makeChallenge('quiz').then(function (r) {
+          b.disabled = false;
+          if (!r.ok) { toast(r.msg); return; }
+          shareLink(r.link);
+          render('friends');
+        });
+      });
+    });
     var play = document.getElementById('chPlay');
     if (play) play.addEventListener('click', function () {
       window.PB_CHALLENGE = { seed: activeCh.seed, n: activeCh.n };
@@ -884,6 +1015,7 @@
     inp.click();
   }
   function wireProfile() {
+    publishCard();
     var pick = document.getElementById('avaPick');
     if (pick) pick.addEventListener('click', openAvaPicker);
     var ed = document.getElementById('nameEdit');
@@ -1123,6 +1255,7 @@
     state.coins += coins;
     state.xp += xp;
     save();
+    publishCard();
     paintHeader();
     pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
     pEnd.innerHTML =
