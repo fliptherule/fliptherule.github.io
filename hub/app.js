@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.235000';
+  var BUILD = 'v2027.01.01.236000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
