@@ -50,7 +50,8 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.200000';
+const BUILD = '2027.01.01.201500';
+const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -291,9 +292,11 @@ async function sha256hex(txt) {
   for (let i = 0; i < u.length; i++) out += ('0' + u[i].toString(16)).slice(-2);
   return out;
 }
-async function hashPin(pin, saltB64, iter) {
+async function hashPin(pin, saltB64, iter, code) {
   const salt = Uint8Array.from(atob(saltB64), function (c) { return c.charCodeAt(0); });
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const secret = (typeof SERVER_SECRET === 'string' && SERVER_SECRET) ? SERVER_SECRET : 'playbox';
+  const input = String(pin) + ':' + String(code || '') + ':' + secret;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(input), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, key, 256);
   const u = new Uint8Array(bits);
   let out = '';
@@ -313,7 +316,8 @@ async function resolveCode(v) {
     const rows = await q("SELECT code FROM players WHERE json_extract(data,'$.handle')=?", [up]);
     if (rows.length) return rows[0].code;
   } catch (e) {}
-  return CODE_RE.test(up) ? up : '';
+  /* كود الدخول الخام مبقاش مقبول بين اللاعبين — بس كود اللاعب نفسه مسموح */
+  return '';
 }
 
 async function ensurePlayer(code, name) {
@@ -739,6 +743,7 @@ async function appendRoom(ns, code, seat, act) {
     const r = await roomReq(ns, 'room-' + code, 'GET');
     if (r.status !== 200 || !r.json) return { status: 404, json: { error: 'no-room' } };
     const doc = r.json;
+    if (doc.res) return { status: 409, json: { error: 'over' } };
     if (!Array.isArray(doc.log)) doc.log = [];
     const n = (Number(doc.seq) || 0) + 1;
     doc.seq = n;
@@ -808,9 +813,14 @@ async function handle(path, body, req) {
     const pin = String(body.pin || '');
     if (!CODE_RE.test(pc) || !pin) return { status: 400, json: { error: 'bad-input' } };
     if (!(await rateDb('pin:' + pc, 5, 60000))) return { status: 429, json: { error: 'slow-down' } };
+    if (!(await rateDb('pinlock:' + pc, 15, 3600000))) return { status: 429, json: { error: 'locked' } };
     const pp = await getPlayer(pc);
-    if (!pp || !pp.pin) return { status: 403, json: { error: 'bad-pin' } };
-    const h = await hashPin(pin, pp.pin.salt, pp.pin.iter);
+    if (!pp || !pp.pin) {
+      /* نفس شغل الهاش على salt وهمي عشان التوقيت ما يفرّقش بين كود موجود ومش موجود */
+      await hashPin(pin, DUMMY_SALT, 50000, pc);
+      return { status: 403, json: { error: 'bad-pin' } };
+    }
+    const h = await hashPin(pin, pp.pin.salt, pp.pin.iter, pc);
     if (!constEq(h, pp.pin.hash)) {
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
@@ -834,13 +844,13 @@ async function handle(path, body, req) {
     if (!(await rateDb('rec:' + rc0, 5, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     const rp = await getPlayer(rc0);
     if (!rp || !rp.rec) return { status: 403, json: { error: 'bad-recovery' } };
-    const rh = await hashPin(rec, rp.rec.salt, rp.rec.iter);
+    const rh = await hashPin(rec, rp.rec.salt, rp.rec.iter, rc0);
     if (!constEq(rh, rp.rec.hash)) {
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-recovery' } };
     }
     const salt = randB64(16);
-    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 20000), iter: 20000 };
+    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000 };
     rp.rec = null;
     rp.tv = (Number(rp.tv) || 0) + 1;
     await putPlayer(rp);
@@ -1140,12 +1150,21 @@ async function handle(path, body, req) {
      وصاحب الطلب بياخد توكن جديد على طول عشان اللعبة ما تقفش */
   if (path === '/pin/set') {
     const pin = String(body.pin || '');
-    if (!/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-pin-format' } };
+    if (!/^\d{6,8}$/.test(pin)) return { status: 400, json: { error: 'bad-pin-format' } };
+    if (me.pin) {
+      const cur = String(body.cur || '');
+      if (!cur) return { status: 403, json: { error: 'need-current-pin' } };
+      const ch = await hashPin(cur, me.pin.salt, me.pin.iter, code);
+      if (!constEq(ch, me.pin.hash)) {
+        await new Promise(function (r) { setTimeout(r, 300); });
+        return { status: 403, json: { error: 'bad-current-pin' } };
+      }
+    }
     const salt = randB64(16);
-    me.pin = { salt: salt, hash: await hashPin(pin, salt, 20000), iter: 20000 };
+    me.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000 };
     const rec = randCode(12);
     const rsalt = randB64(16);
-    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 20000), iter: 20000 };
+    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 50000, code), iter: 50000 };
     await putPlayer(me);
     const dvS = clean(body.dev, 80);
     if (dvS) {
