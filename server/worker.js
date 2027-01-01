@@ -505,6 +505,26 @@ async function handle(path, body, req) {
     }
   }
 
+  /* ---------------- الترتيب: اسم ونتيجة وبس، من عندنا ---------------- */
+  if (path === '/board') {
+    if (!(await rateDb('b:' + code, 60, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    try {
+      const rows = await q('SELECT data FROM players ORDER BY updated DESC LIMIT 3000', []);
+      const out = [];
+      for (let i = 0; i < rows.length; i++) {
+        let p = null;
+        try { p = JSON.parse(rows[i].data); } catch (e) { p = null; }
+        if (!p || !p.name) continue;
+        out.push({ n: String(p.name).slice(0, 14), s: Number(p.pts) || 0 });
+      }
+      out.sort(function (a, b) { return b.s - a.s; });
+      return { status: 200, json: { rows: out.slice(0, 50) } };
+    } catch (e) {
+      console.error('board failed', String((e && e.message) || e));
+      return { status: 503, json: { error: 'store-down' } };
+    }
+  }
+
   if (path === '/friends') {
     const out = [];
     for (const f of me.friends.slice(0, 50)) {
