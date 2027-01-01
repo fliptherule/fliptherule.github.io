@@ -197,15 +197,41 @@ async function handle(path, body, req) {
 
   if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ) } };
 
+  if (path === '/diag') {
+    const out = {
+      env: {
+        mantle: !!MANTLE_KEY, secret: !!SERVER_SECRET,
+        hub: !!roomKey('hub'), chess: !!roomKey('chess'), domino: !!roomKey('domino'), quiz: !!roomKey('quiz')
+      },
+      mantleLen: String(MANTLE_KEY || '').length,
+      ns: NS
+    };
+    try {
+      const g = await fetch(NS + 'diag-probe-' + Date.now() + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY } });
+      out.get = g.status;
+    } catch (e) { out.getErr = String(e && e.message || e).slice(0, 120); }
+    try {
+      const w = await fetch(NS + 'diag-probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Mantle-Key': MANTLE_KEY },
+        body: JSON.stringify({ probe: Date.now() })
+      });
+      out.post = w.status;
+      out.postBody = (await w.text()).slice(0, 160);
+    } catch (e) { out.postErr = String(e && e.message || e).slice(0, 120); }
+    return { status: 200, json: out };
+  }
+
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
     if (!rate('s:' + ip, 30, 60000)) return { status: 429, json: { error: 'slow-down' } };
-    /* التوكن بيتولد من غير ما نستنى قراءة سجل اللاعب — السجل بيتقري في الخلفية */
+    /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = clean(body.name, 14) || 'ضيف';
+    const p = await ensurePlayer(code, nm);
+    if (!p) return { status: 503, json: { error: 'store-down' } };
     const token = await makeToken(code);
-    ensurePlayer(code, nm).catch(function () {});
-    return { status: 200, json: { token: token, me: { code: code, name: nm, lvl: 1, pts: 0, wins: 0, updated: Date.now() }, friends: [], blocked: [], lazy: true } };
+    return { status: 200, json: { token: token, me: publicCard(p), friends: p.friends || [], blocked: p.blocked || [], lazy: false } };
   }
 
   const code = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
@@ -261,8 +287,11 @@ async function handle(path, body, req) {
     return { status: 404, json: { error: 'not-found' } };
   }
 
-  const me = await getPlayer(code);
-  if (!me) return { status: 401, json: { error: 'no-player' } };
+  /* اللاعب بيتعمل لوحده لو السجل مش موجود — مش 401 كدب */
+  let me = null;
+  try { me = await getPlayer(code); } catch (e) { me = null; }
+  if (!me) me = await ensurePlayer(code, 'ضيف');
+  if (!me) return { status: 503, json: { error: 'store-down' } };
   me.friends = me.friends || [];
   me.blocked = me.blocked || [];
 
