@@ -195,7 +195,7 @@ async function appendRoom(ns, code, seat, act) {
 async function handle(path, body, req) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'x';
 
-  if (path === '/health') return { status: 200, json: { ok: true, t: Date.now() } };
+  if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ) } };
 
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
@@ -235,6 +235,23 @@ async function handle(path, body, req) {
       const seat = Number(body.seat);
       const act = body.act;
       if (!(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') return { status: 400, json: { error: 'bad-act' } };
+      /* الترتيب المضمون: كل غرفة عندها Durable Object واحد بيوزّع الأرقام لوحده */
+      if (env && env.ROOM_SEQ) {
+        try {
+          const id = env.ROOM_SEQ.idFromName(ns + ':' + code);
+          const stub = env.ROOM_SEQ.get(id);
+          const r = await stub.fetch('https://room-seq/append', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ns: ns, code: code, seat: seat, act: act })
+          });
+          const j = await r.json().catch(function () { return null; });
+          if (j) return { status: r.status, json: j };
+          return { status: 502, json: { error: 'seq-empty' } };
+        } catch (e) {
+          console.error('seq failed, falling back to local lock', String(e && e.message || e));
+        }
+      }
       return await appendRoom(ns, code, seat, act);
     }
     if (which === 'del') {
@@ -384,8 +401,46 @@ async function handle(path, body, req) {
 }
 
     mod.handle = handle;
+    mod.appendRoom = appendRoom;
   })();
   return mod;
+}
+
+/* ---------- Durable Object: ترتيب /room/append لكل غرفة ----------
+   نسخة واحدة لكل غرفة، والطلبات بتتصفّ في طابور جوه الكائن، فالقراءة
+   والتوزيع والكتابة بيتمّوا واحد ورا التاني — مفيش رقم بيتكرر. */
+export class RoomSeq {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.mod = null;
+    this.q = Promise.resolve();
+  }
+  async fetch(request) {
+    let body = {};
+    try { body = await request.json(); } catch (e) { body = {}; }
+    const ns = String(body.ns || 'hub');
+    const code = String(body.code || '').toUpperCase();
+    const seat = Number(body.seat);
+    const act = body.act;
+    if (!code || !(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') {
+      return new Response(JSON.stringify({ error: 'bad-act' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+    const self = this;
+    const run = async function () {
+      if (!self.mod) self.mod = boot(self.env);
+      return await self.mod.appendRoom(ns, code, seat, act);
+    };
+    const p = this.q.then(run, run);
+    this.q = p.then(function () {}, function () {});
+    let out;
+    try {
+      out = await p;
+    } catch (e) {
+      return new Response(JSON.stringify({ error: 'seq-failed', detail: String(e && e.message || e).slice(0, 200) }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(out.json), { status: out.status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+  }
 }
 
 export default {
