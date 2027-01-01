@@ -676,6 +676,7 @@ PlayBox.register({
         r.remember(L.code, 'hub');
       }
       net.mySeat = seat;
+      net.applied = doc.seq || 0;
       netEl.style.display = 'block';
       if (doc.started) { startGame(); return; }
       showWaiting();
@@ -712,8 +713,10 @@ PlayBox.register({
       r.get(net.code, 'hub').then(function (doc) {
         if (!doc) return;
         doc.actions = doc.actions || [];
+        doc.seq = (doc.seq || 0) + 1;
+        a.n = doc.seq;
         doc.actions.push(a);
-        net.applied = doc.actions.length;
+        if (a.n > net.applied) net.applied = a.n;
         net.doc = doc;
         return r.put(net.code, doc, 'hub');
       });
@@ -740,8 +743,14 @@ PlayBox.register({
             showWaiting();
           } else {
             var acts = doc.actions || [];
-            for (var k = net.applied; k < acts.length; k++) applyAction(acts[k]);
-            net.applied = acts.length;
+            for (var k = 0; k < acts.length; k++) {
+              var a = acts[k];
+              var an = a.n || (k + 1);
+              if (an <= net.applied) continue;
+              net.applied = an;
+              if (a.s === net.mySeat) continue;   // حركتي أنا، متطبقهاش تاني
+              applyAction(a);
+            }
             if (doc.res && over === false) { /* النتيجة بتتحسب محليًا من نفس المحرك */ }
           }
         }
