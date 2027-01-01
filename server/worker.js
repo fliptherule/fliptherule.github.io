@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.202500';
+const BUILD = '2027.01.01.205000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -318,6 +318,47 @@ async function resolveCode(v) {
   } catch (e) {}
   /* كود الدخول الخام مبقاش مقبول بين اللاعبين — بس كود اللاعب نفسه مسموح */
   return '';
+}
+
+
+/* الغرف بتتعامل بالمعرّف العام بره، وبالكود جوه */
+async function handleOf(code) {
+  const c = String(code || '').toUpperCase();
+  if (!c) return '';
+  try { const p = await getPlayer(c); if (p && p.handle) return p.handle; } catch (e) {}
+  return c;
+}
+async function roomPublic(doc) {
+  if (!doc) return doc;
+  const out = JSON.parse(JSON.stringify(doc));
+  if (out.host && out.host.id) out.host.id = await handleOf(out.host.id);
+  if (out.guest && out.guest.id) out.guest.id = await handleOf(out.guest.id);
+  if (Array.isArray(out.seats)) {
+    for (let i = 0; i < out.seats.length; i++) if (out.seats[i] && out.seats[i].id) out.seats[i].id = await handleOf(out.seats[i].id);
+  }
+  if (Array.isArray(out.members)) {
+    const m = [];
+    for (let i = 0; i < out.members.length; i++) m.push(await handleOf(out.members[i]));
+    out.members = m;
+  }
+  if (out.owner) out.owner = await handleOf(out.owner);
+  if (Array.isArray(out.resSeats)) {
+    const r = [];
+    for (let i = 0; i < out.resSeats.length; i++) r.push(await handleOf(out.resSeats[i]));
+    out.resSeats = r;
+  }
+  return out;
+}
+async function roomCodes(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  if (doc.host && doc.host.id) doc.host.id = (await resolveCode(doc.host.id)) || doc.host.id;
+  if (doc.guest && doc.guest.id) doc.guest.id = (await resolveCode(doc.guest.id)) || doc.guest.id;
+  if (Array.isArray(doc.seats)) {
+    for (let i = 0; i < doc.seats.length; i++) {
+      if (doc.seats[i] && doc.seats[i].id) doc.seats[i].id = (await resolveCode(doc.seats[i].id)) || doc.seats[i].id;
+    }
+  }
+  return doc;
 }
 
 async function ensurePlayer(code, name) {
@@ -880,17 +921,17 @@ async function handle(path, body, req) {
       if (r.status !== 200 || !r.json) return { status: 404, json: null };
       const d = r.json;
       const members = Array.isArray(d.members) ? d.members : [];
-      if (members.indexOf(code) >= 0) return { status: 200, json: d };
+      if (members.indexOf(code) >= 0) return { status: 200, json: await roomPublic(d) };
       const seats = Array.isArray(d.seats) ? d.seats : [];
       const free = seats.length < 4 || seats.some(function (x) { return !x; });
       const iv = clean(body.iv, 32);
       if (!d.invite || !iv || iv !== d.invite) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
-      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
-        seed: d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp } };
+      return { status: 200, json: await roomPublic({ g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
+        seed: d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp }) };
     }
     if (which === 'put' || which === 'create') {
-      const doc = body.doc;
+      const doc = await roomCodes(body.doc);
       if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
       const raw = JSON.stringify(doc);
       if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
