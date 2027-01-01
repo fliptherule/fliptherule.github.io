@@ -294,7 +294,8 @@ async function handle(path, body, req) {
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
-    if (!(await rateDb('s:' + ip, 20, 60000))) return { status: 429, json: { error: 'slow-down' } };
+    if (!(await rateDb('sc:' + code, 6, 60000))) return { status: 429, json: { error: 'slow-down' } };
+    if (!(await rateDb('s:' + ip, 60, 60000))) return { status: 429, json: { error: 'slow-down' } };
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
@@ -316,7 +317,7 @@ async function handle(path, body, req) {
 
   const code = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
   if (!code) return { status: 401, json: { error: 'no-session' } };
-  if (!rate('t:' + code, 90, 60000)) return { status: 429, json: { error: 'slow-down' } };
+  if (!(await rateDb('t:' + code, 90, 60000))) return { status: 429, json: { error: 'slow-down' } };
 
   /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
   if (path.indexOf('/room/') === 0) {
@@ -336,7 +337,8 @@ async function handle(path, body, req) {
       const iv = clean(body.iv, 32);
       if (!d.invite || !iv || iv !== d.invite) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
-      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc } };
+      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
+        seed: d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp } };
     }
     if (which === 'put' || which === 'create') {
       const doc = body.doc;
@@ -354,7 +356,16 @@ async function handle(path, body, req) {
         const iv = clean(body.iv, 32);
         const inviteOk = !!cur.json.invite && iv === cur.json.invite;
         if (!isMember && !(joining && freeSeat && !cur.json.started && inviteOk)) return { status: 403, json: { error: 'not-a-member' } };
-        if (!isMember) members.push(code);
+        if (!isMember) {
+          members.push(code);
+          /* الداخل بالدعوة بيبعت مقعده بس — نكمّل باقي الغرفة من اللي على السيرفر
+             عشان ما يمسحش السييد ولا الحركات ولا مفتاح الدعوة */
+          const keep = ['g', 'kind', 'host', 'seed', 'invite', 'exp', 'created', 'v', 'lvl', 'started', 'actions', 'res'];
+          for (let ki = 0; ki < keep.length; ki++) {
+            const kk = keep[ki];
+            if (doc[kk] === undefined && cur.json[kk] !== undefined) doc[kk] = cur.json[kk];
+          }
+        }
         doc.members = members;
         doc.owner = cur.json.owner || (cur.json.host && cur.json.host.id) || code;
         doc.invite = cur.json.invite || doc.invite;
