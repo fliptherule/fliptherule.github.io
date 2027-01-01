@@ -136,7 +136,7 @@ PlayBox.register({
       '.dm-hand .dm-tile{cursor:pointer;border:2px solid transparent}' +
       '.dm-hand .dm-tile.ok{border-color:#41D6C3}' +
       '.dm-hand .dm-tile.dim{opacity:.38}' +
-      '.dm-chain{display:flex;gap:4px;overflow-x:auto;padding:10px 6px;background:rgba(0,0,0,.22);border-radius:12px;min-height:60px;align-items:center}' +
+      '.dm-chain{display:flex;gap:4px;overflow-x:auto;padding:10px 6px;background:rgba(0,0,0,.22);border-radius:12px;min-height:60px;align-items:center;direction:ltr}' +
       '.dm-chain .dm-tile{flex:0 0 auto}' +
       '.dm-bar{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}' +
       '</style>' +
@@ -183,6 +183,8 @@ PlayBox.register({
       root.querySelector('#dmBone').textContent = S.bone.length;
       chainEl.innerHTML = S.chain.map(function (t) { return tileHTML(t); }).join('') ||
         '<span class="chnote" style="margin:auto">البلاط لسه فاضي — أول واحد يلعب</span>';
+      // السلسلة بتتقري من الشمال لليمين، وآخر بلاطة لازم تبان
+      if (chainEl.scrollWidth > chainEl.clientWidth) chainEl.scrollLeft = chainEl.scrollWidth;
 
       var mine = S.hands[mySeat];
       var ok = playable(mine, S.left, S.right);
