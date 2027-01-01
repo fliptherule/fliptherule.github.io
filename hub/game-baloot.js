@@ -258,7 +258,16 @@ PlayBox.register({
 
     function endMatch() {
       over = true;
-      try { var R9 = R(); if (R9 && R9.matchRoom && net.on && net.code) R9.matchRoom(net.code, 'baloot', 'hub'); } catch (e) {}
+      try {
+        var R9 = R();
+        if (R9 && R9.matchRoom && net.on && net.code) {
+          R9.matchRoom(net.code, 'baloot', 'hub').then(function (res) {
+            if (!res || !res.verified || typeof res.win !== 'boolean') return;
+            var shownWin = (S.pts[0] >= TARGET && S.pts[0] > S.pts[1]);
+            if (shownWin !== res.win && R9.mon) R9.mon('result-mismatch', 'baloot ' + net.code + ' shown:' + (shownWin ? 'win' : 'lose') + ' srv:' + (res.win ? 'win' : 'lose'));
+          }).catch(function () {});
+        }
+      } catch (e) {}
       render();
       if (!net.on && !net.rebuilding) setTimeout(showEnd, 600);
     }
