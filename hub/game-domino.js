@@ -265,7 +265,8 @@ PlayBox.register({
       if (!t) return;
       var sides = sidesFor(t);
       if (!sides.length) { api.toast('البلاطة دي مش على الطرفين'); return; }
-      var chosen = side || (sides.length > 1 ? null : sides[0]);
+      var bothSame = S.left === S.right;   // الطرفين نفس الرقم: مفيش فرق، العب على طول
+      var chosen = side || (sides.length > 1 && !bothSame ? null : (sides[sides.length - 1] || 'F'));
       if (!chosen) {
         barEl.innerHTML = '<span class="chnote">تحطها على أنهي ناحية؟</span>' +
           '<button class="btn accent sm" data-side="L">الشمال</button>' +
