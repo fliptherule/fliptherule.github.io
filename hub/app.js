@@ -132,6 +132,20 @@
     paintHeader();
   }
 
+  /* نص آمن للعرض: أي اسم جاي من السيرفر بيتعرض كنص مش HTML */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  /* توحيد الأرقام: ٢٠٤٨ و 2048 يبقوا نفس الحاجة في البحث */
+  function normDigits(s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  }
+  function normText(s) { return normDigits(s).toLowerCase().trim(); }
+
   /* ---------------- format ---------------- */
   function fmt(score, g) {
     if (score === null || score === undefined) return '—';
@@ -403,7 +417,7 @@
     html += '</div><div class="glist" id="tilesGrid">';
     allGames().forEach(function (g) {
       if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return;
-      if (searchTerm && g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) < 0) return;
+      if (searchTerm && normText(g.title).indexOf(normText(searchTerm)) < 0) return;
       html += gcard(g);
     });
     html += '</div>';
@@ -821,7 +835,7 @@
     var pal = ['#7B3FF2', '#2BB3A3', '#E0574B', '#F5A623', '#4A7BF7', '#B44BD6'];
     var h = 0;
     for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 997;
-    return '<span class="fava" style="background:' + pal[h % pal.length] + '">' + ch + '</span>';
+    return '<span class="fava" style="background:' + pal[h % pal.length] + '">' + esc(ch) + '</span>';
   }
   function seenText(ts) {
     if (!ts) return 'لسه مفيش تحديث';
@@ -949,7 +963,7 @@
 
   function friendRow(f) {
     return '<div class="frow">' + avaFor(f.name) +
-      '<span class="fi"><b>' + f.name + '</b><span>' + seenText(f.seen) + '</span></span>' +
+      '<span class="fi"><b>' + esc(f.name) + '</b><span>' + seenText(f.seen) + '</span></span>' +
       '<button class="ok" data-finv="' + f.code + '">دعوة</button>' +
       '<button class="ok" data-fprof="' + f.code + '">ملف</button></div>';
   }
@@ -961,7 +975,7 @@
     var f = state.social.friends[i];
     return '<div class="chcard" style="padding:12px 14px;margin-top:8px">' +
       '<div style="display:flex;align-items:center;gap:10px">' + avaFor(f.name) +
-        '<div><b style="font-size:15px">' + f.name + '</b><div style="font-size:11.5px;color:var(--muted);direction:ltr">' + f.code + '</div></div>' +
+        '<div><b style="font-size:15px">' + esc(f.name) + '</b><div style="font-size:11.5px;color:var(--muted);direction:ltr">' + esc(f.code) + '</div></div>' +
       '</div>' +
       '<div class="kpis" style="margin-top:10px">' +
         '<div class="kpi"><b>Lv.' + f.lvl + '</b><small>المستوى</small></div>' +
@@ -1003,7 +1017,7 @@
     return '<div class="sec"><h2>طلبات صداقة</h2><span class="cnt">' + r.length + '</span></div>' +
       r.map(function (it) {
         return '<div class="frow">' + avaFor(it.from.name) +
-          '<span class="fi"><b>' + it.from.name + '</b><span>Lv.' + (it.from.lvl || 1) + ' · ' + relTime(it.at) + '</span></span>' +
+          '<span class="fi"><b>' + esc(it.from.name) + '</b><span>Lv.' + (it.from.lvl || 1) + ' · ' + relTime(it.at) + '</span></span>' +
           '<button class="ok" data-facc="' + it.from.code + '">قبول</button>' +
           '<button class="no" data-frej="' + it.from.code + '">رفض</button></div>';
       }).join('');
@@ -1015,7 +1029,7 @@
     return '<div class="sec"><h2>دعوات لعب</h2><span class="cnt">' + v.length + '</span></div>' +
       v.map(function (it) {
         return '<div class="frow">' + avaFor(it.from.name) +
-          '<span class="fi"><b>' + it.from.name + '</b><span>' + gameName(it.g || 'quiz') + ' · ' + relTime(it.at) + '</span></span>' +
+          '<span class="fi"><b>' + esc(it.from.name) + '</b><span>' + gameName(it.g || 'quiz') + ' · ' + relTime(it.at) + '</span></span>' +
           '<button class="ok" data-fjoin="' + (it.room || '') + '">العب</button></div>';
       }).join('');
   }
@@ -1084,18 +1098,18 @@
         '</div>' +
         '<div class="fmsg bad" id="friendMsg" hidden></div>' +
         '<div class="srvnote" style="margin:8px 0 0">الطلب بيوصل لجهاز صاحبك، وهو مش هيعرف بيه غير لما يفتح التطبيق — مفيش إشعارات فورية.</div>' +
-        '<div class="srvnote" style="margin:6px 0 0">بياناتك بتتحفظ على خدمة تخزين، والمفتاح عند سيرفر PlayBox بس — محدش يقدر يقرا أو يعدل سجلك من غير جلسة بتاعتك.</div>' +
+        '<div class="srvnote" style="margin:6px 0 0">بياناتك محفوظة على حسابك إنت — محدش يقدر يعدلها غيرك.</div>' +
       '</div>' +
       requestsHTML() +
       invitesHTML() +
       '<div id="friendsRank">' + friendsRankHTML() + '</div>' +
       '<div id="friendProfileSlot">' + friendProfileHTML() + '</div>' +
       '<button class="btn ghost" id="friendsRefresh" style="margin-top:8px">حدّث الأصدقاء والطلبات</button>' +
-      '<div class="srvnote">آخر ظهور والأرقام دي آخر حاجة صاحبك نشرها لما فتح التطبيق عنده وهو متصل بالنت. مفيش مزامنة لحظية، ومفيش إشعارات — التحديث بيحصل لما تدوس الزرار.</div>' +
+      '<div class="srvnote">آخر ظهور والأرقام دي آخر حاجة صاحبك نشرها لما فتح التطبيق. دوس «حدّث» عشان تشوف الجديد.</div>' +
       privacyHTML() +
 
       '<div class="sec"><h2>اعمل تحدي جديد</h2></div>' +
-      '<div class="srvnote">بتختار لعبة، البلاي بوكس بتعمل غرفة على السيرفر فيها بذرة ثابتة — اللي يفتح اللينك ياخد نفس الأسئلة بالترتيب نفسه، ونتيجته بتتخزن في نفس الغرفة. الغرفة بتقعد ٢٤ ساعة وبعدها بتتمسح.</div>' +
+      '<div class="srvnote">اختار لعبة، وابعت اللينك لصاحبك — هو هياخد نفس الأسئلة، ونتيجته هتظهرلك. الغرفة بتقعد ٢٤ ساعة.</div>' +
       '<div class="chrow"><button class="chbtn" data-mk="quiz"><b>أسئلة</b><span>١٠ أسئلة</span></button>' +
       '<button class="chbtn" data-mk="emoji"><b>خمّن الإيموجي</b><span>١٠ إيموجي</span></button></div>' +
       '<div class="fmsg bad" id="mkMsg" hidden></div>';
@@ -1110,14 +1124,6 @@
       });
     }
 
-    html += '<div class="sec"><h2>اللي شغال واللي لأ</h2></div>' +
-      '<div class="limits">' +
-        '<div>✓ نفس الأسئلة للطرفين — البذرة محفوظة في الغرفة على السيرفر</div>' +
-        '<div>✓ النتيجة بتتخزن في الغرفة، والطرفين يشوفوا بعض</div>' +
-        '<div>✗ مفيش لعب في نفس اللحظة — كل واحد بيلعب في وقته</div>' +
-        '<div>✗ مفيش إشعار لما صاحبك يلعب (بتشوفها لما تفتح اللينك تاني)</div>' +
-        '<div>✗ أي حد يعرف كود الغرفة يقدر يكتب فيها</div>' +
-      '</div>';
     return html;
   }
 
@@ -1284,7 +1290,6 @@
     return '<h1 class="screen-title">قائمة المتصدرين</h1>' +
       '<div class="lbtabs">' +
         '<button class="' + (lbTab === 'global' ? 'on' : '') + '" data-lb="global">عالمي</button>' +
-        '<button class="' + (lbTab === 'weekly' ? 'on' : '') + '" data-lb="weekly">أسبوعي</button>' +
         '<button class="' + (lbTab === 'friends' ? 'on' : '') + '" data-lb="friends">أصدقاء</button>' +
       '</div>' +
       '<div id="lbWrap"><div class="empty">بيتم تحميل الترتيب…</div></div>' +
@@ -1488,7 +1493,7 @@
           if (!grid) return;
           grid.innerHTML = allGames().filter(function (g) {
             if (catFilter !== 'الكل' && meta(g).cat !== catFilter) return false;
-            return g.title.toLowerCase().indexOf(searchTerm.toLowerCase()) >= 0;
+            return normText(g.title).indexOf(normText(searchTerm)) >= 0;
           }).map(gcard).join('') || '<div class="empty">مفيش لعبة بالاسم ده</div>';
         });
       }
@@ -1508,6 +1513,7 @@
   function paintBoard() {
     var wrap = document.getElementById('lbWrap');
     if (!wrap) return;
+    if (lbTab === 'weekly') lbTab = 'global';
     if (lbTab === 'friends') {
       wrap.innerHTML = '<div class="empty">ترتيب الأصدقاء محتاج حساب — جاي في التحديث الجاي.<br>الترتيب العالمي شغال دلوقتي.</div>';
       return;
@@ -1530,7 +1536,7 @@
       .catch(function () { if (!cached) drawRows(wrap, null, true); });
   }
   function initials(name) {
-    var n = (name || 'لاعب').trim();
+    var n = String(name || 'لاعب').trim();
     return n.slice(0, 1);
   }
   function dedupe(rows) {
@@ -1557,14 +1563,14 @@
       var r = top[o.i];
       if (!r) return;
       html += '<div class="pod ' + o.cls + '"><div class="av">' + initials(r.n) + '</div>' +
-        '<div class="nm">' + (r.n || 'لاعب') + '</div><div class="sc">' + fmt(r.s, { unit: 'نقطة' }) + '</div>' +
+        '<div class="nm">' + esc(r.n || 'لاعب') + '</div><div class="sc">' + fmt(r.s, { unit: 'نقطة' }) + '</div>' +
         '<div class="base">' + (o.i + 1) + '</div></div>';
     });
     html += '</div>';
     rest.forEach(function (r, i) {
       html += '<div class="lbrow"><div class="pos">' + (i + 4) + '</div>' +
         '<div class="av2">' + initials(r.n) + '</div>' +
-        '<div class="nm">' + (r.n || 'لاعب') + '</div>' +
+        '<div class="nm">' + esc(r.n || 'لاعب') + '</div>' +
         '<div class="sc">' + fmt(r.s, { unit: 'نقطة' }) + '</div></div>';
     });
     if (offline) html += '<div class="empty" style="padding:8px">من غير نت · آخر ترتيب محفوظ</div>';
@@ -1593,6 +1599,7 @@
     if (!(activeCh && activeCh.g === id && window.PB_CHALLENGE)) window.PB_CHALLENGE = null;
     currentGame = g;
     currentObj = BY_ID[id] || null;
+    if (g.__counted) g.__counted = false;
     pTitle.textContent = g.title;
     pBest.textContent = 'أفضل: ' + fmt(bestOf(id), g);
     playerEl.hidden = false;
@@ -1624,7 +1631,6 @@
       var wrap = document.createElement('div');
       wrap.className = 'gwrap';
       pBody.insertBefore(wrap, pEnd);
-      addPlay(id);
       var api = {
         end: function (score, opts) { finish(score, opts || {}); },
         best: function () { return bestOf(id); },
@@ -1643,6 +1649,7 @@
   function finish(score, opts) {
     if (!currentGame) return;
     var g = currentGame;
+    if (!currentGame.__counted) { currentGame.__counted = true; addPlay(g.id); }
     var hadBest = bestOf(g.id) !== null;
     var isRecord = (score === 0 && !g.lowerIsBetter && hadBest) ? false : recordBest(g.id, score, !!g.lowerIsBetter);
     var didWin = (opts.win === true) || (opts.win === undefined && isRecord);
