@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.242000';
+const BUILD = '2027.01.01.243000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -909,6 +909,7 @@ async function handle(path, body, req) {
     const nm = cleanName(body.name, 14) || 'ضيف';
     /* إطلاق محدود: مفيش حساب جديد من غير كود دعوة، والقفل بيتقفل تلقائيًا لو ظهر خلل */
     const existingP = await getPlayer(code);
+    let testSignup = false;
     if (!existingP) {
       if (!(await regOpen())) return { status: 403, json: { error: 'registration-closed' } };
       const inv = clean(body.invite, 24);
@@ -917,9 +918,11 @@ async function handle(path, body, req) {
         await logEvent('bad-invite', code, 'attempt');
         return { status: 403, json: { error: 'bad-invite' } };
       }
-      await logEvent('signup', code, 'invite-ok');
+      if (String(clean(body.invite, 24)).toUpperCase().indexOf('TST') === 0) testSignup = true;
+      await logEvent('signup', code, testSignup ? 'invite-ok-test' : 'invite-ok');
     }
     const p = await ensurePlayer(code, nm);
+    if (testSignup && p && p.test !== 1) { p.test = 1; try { await putPlayer(p); } catch (e) {} }
     const devRaw = clean(body.dev, 80);
     const devHash = devRaw ? await sha256hex(devRaw) : '';
     if (p && p.pin) {
@@ -1023,7 +1026,7 @@ async function handle(path, body, req) {
   }
 
   /* ---------- صفحة توزيع الأكواد: كلمة سر إدارية مستقلة، مش مرتبطة بأي حساب لاعب ---------- */
-  if (path === '/admin' || path === '/admin/info' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list' || path === '/admin/lock' || path === '/admin/unlock') {
+  if (path === '/admin' || path === '/admin/info' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list' || path === '/admin/lock' || path === '/admin/unlock' || path === '/admin/mint' || path === '/admin/audit') {
     const hasAdmin = !!(await getFlag('admin_hash'));
     const startedAt = Number(await getFlag('admin_setup_start') || 0);
     const SETUP_WINDOW = 30 * 60000;
@@ -1161,6 +1164,40 @@ document.getElementById('go').onclick=function(){
         await logEvent('admin-unlock', '', 'ip:' + ip);
       }
       return { status: 200, json: { ok: true, open: await regOpen() } };
+    }
+
+    if (path === '/admin/mint' || path === '/admin/audit') {
+      const t3 = String(body.t || '');
+      const p3 = t3.split('.');
+      let ok3 = false;
+      if (p3.length === 3 && p3[0] === 'admin') {
+        const ex3 = Number(p3[1]);
+        ok3 = (await sha256hex('admin|' + ex3 + '|' + SERVER_SECRET)) === p3[2] && ex3 > Date.now();
+      }
+      if (!ok3 && t3) {
+        await ensureBetaSchema();
+        const th3 = await getFlag('setup_token_hash');
+        const tex3 = Number(await getFlag('setup_exp') || 0);
+        ok3 = !!th3 && tex3 > Date.now() && (await sha256hex('setup|' + t3)) === th3;
+      }
+      if (!ok3) return { status: 403, json: { error: 'no-token' } };
+      if (path === '/admin/audit') {
+        const ev = await q('SELECT kind, code, detail, ts FROM events ORDER BY ts DESC LIMIT 25');
+        return { status: 200, json: { events: ev || [] } };
+      }
+      const nn = Math.max(1, Math.min(50, Number(body.n) || 10));
+      const pref = body.test ? 'TST' : 'PB';
+      await ensureBetaSchema();
+      const made = [];
+      for (let i = 0; i < nn; i++) {
+        const c = pref + randCode(pref === 'TST' ? 8 : 10);
+        try {
+          await q('INSERT INTO invites(code, created) VALUES(?,?) ON CONFLICT DO NOTHING', [c, Date.now()]);
+          made.push(c);
+        } catch (e) {}
+      }
+      await logEvent('invite-mint', '', String(made.length) + ' ' + pref);
+      return { status: 200, json: { codes: made } };
     }
 
     if (path === '/admin/list') {
