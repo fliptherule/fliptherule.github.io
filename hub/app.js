@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0749';
-  var BUILT_AT = '2027-01-01 07:49';
+  var BUILD = 'v2027.01.01.0758';
+  var BUILT_AT = '2027-01-01 07:58';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -873,6 +873,21 @@
       '</div></div>';
   }
 
+  function softRefreshFriends() {
+    var rank = document.getElementById('friendsRank');
+    if (rank) rank.innerHTML = friendsRankHTML();
+    var cnt = document.querySelector('.sec .cnt');
+    var heads = [].slice.call(document.querySelectorAll('.sec h2'));
+    for (var i = 0; i < heads.length; i++) {
+      if (heads[i].textContent.indexOf('أصدقائي') >= 0) {
+        var c = heads[i].parentElement.querySelector('.cnt');
+        if (c) c.textContent = (state.social.friends || []).length;
+      }
+    }
+    var prof = document.getElementById('friendProfileSlot');
+    if (prof) prof.innerHTML = friendProfileHTML();
+  }
+
   function friendsRankHTML() {
     var list = (state.social.friends || []).slice().sort(function (a, b) { return (b.pts || 0) - (a.pts || 0); });
     if (!list.length) return '<div class="empty">لسه مفيش أصدقاء. ابعت طلب بكود صاحبك من فوق.</div>';
@@ -968,7 +983,7 @@
       requestsHTML() +
       invitesHTML() +
       '<div id="friendsRank">' + friendsRankHTML() + '</div>' +
-      friendProfileHTML() +
+      '<div id="friendProfileSlot">' + friendProfileHTML() + '</div>' +
       '<button class="btn ghost" id="friendsRefresh" style="margin-top:8px">حدّث الأصدقاء والطلبات</button>' +
       '<div class="srvnote">آخر ظهور والأرقام دي آخر حاجة صاحبك نشرها لما فتح التطبيق عنده وهو متصل بالنت. مفيش مزامنة لحظية، ومفيش إشعارات — التحديث بيحصل لما تدوس الزرار.</div>' +
       privacyHTML() +
@@ -1002,7 +1017,9 @@
 
   function wireFriends() {
     if (!socialLoaded) {
-      loadSocial().then(function () { if (currentTab === 'friends') render('friends'); });
+      loadSocial().then(function () {
+        if (currentTab === 'friends') softRefreshFriends();
+      });
     }
     var mc = document.getElementById('myCodeShare');
     if (mc) mc.addEventListener('click', function () {
@@ -1015,14 +1032,23 @@
     if (fa) fa.addEventListener('click', function () {
       var inp = document.getElementById('friendCode');
       var msg = document.getElementById('friendMsg');
+      var code = ((inp && inp.value) || '').trim();
+      if (!code) { if (msg) { msg.hidden = false; msg.textContent = 'اكتب كود صاحبك الأول'; } return; }
       fa.disabled = true;
-      sendRequest(inp && inp.value).then(function (r) {
+      if (msg) { msg.hidden = false; msg.textContent = 'ببعت الطلب…'; }
+      sendRequest(code).then(function (r) {
         fa.disabled = false;
-        if (!r.ok) { if (msg) { msg.hidden = false; msg.textContent = r.msg; } return; }
-        if (msg) msg.hidden = true;
+        if (!r.ok) {
+          if (msg) { msg.hidden = false; msg.textContent = r.msg || 'الطلب مش راح — جرّب تاني'; }
+          return;
+        }
+        if (msg) { msg.hidden = false; msg.textContent = 'الطلب راح لـ' + r.name + ' ✓ (هيظهر عنده أول ما يفتح التطبيق ويحدّث)'; }
         if (inp) inp.value = '';
         toast('الطلب راح لـ' + r.name);
-        render('friends');
+        softRefreshFriends();
+      }).catch(function () {
+        fa.disabled = false;
+        if (msg) { msg.hidden = false; msg.textContent = 'حصلت مشكلة — جرّب تاني'; }
       });
     });
     var fr = document.getElementById('friendsRefresh');
