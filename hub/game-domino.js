@@ -183,8 +183,10 @@ PlayBox.register({
       root.querySelector('#dmBone').textContent = S.bone.length;
       chainEl.innerHTML = S.chain.map(function (t) { return tileHTML(t); }).join('') ||
         '<span class="chnote" style="margin:auto">البلاط لسه فاضي — أول واحد يلعب</span>';
-      // السلسلة بتتقري من الشمال لليمين، وآخر بلاطة لازم تبان
-      if (chainEl.scrollWidth > chainEl.clientWidth) chainEl.scrollLeft = chainEl.scrollWidth;
+      // السلسلة بتتقري من الشمال لليمين، وآخر بلاطة لازم تبان كاملة
+      setTimeout(function () {
+        if (chainEl.scrollWidth > chainEl.clientWidth) chainEl.scrollLeft = chainEl.scrollWidth;
+      }, 30);
 
       var mine = S.hands[mySeat];
       var ok = playable(mine, S.left, S.right);
