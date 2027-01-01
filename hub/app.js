@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0717';
-  var BUILT_AT = '2027-01-01 07:17';
+  var BUILD = 'v2027.01.01.0719';
+  var BUILT_AT = '2027-01-01 07:19';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -935,6 +935,7 @@
         '</div>' +
         '<div class="fmsg bad" id="friendMsg" hidden></div>' +
         '<div class="srvnote" style="margin:8px 0 0">الطلب بيوصل لجهاز صاحبك، وهو مش هيعرف بيه غير لما يفتح التطبيق — مفيش إشعارات فورية.</div>' +
+        '<div class="srvnote" style="margin:6px 0 0;color:#FFB4A8">تنبيه: البيانات دي محفوظة على خدمة تخزين مجانية من غير حماية بكلمة سر — أي حد يعرف الكود بتاعك يقدر يقرا اسمك ومستواك ونقاطك. متحطش اسمك الحقيقي لو مش عايز.</div>' +
       '</div>' +
       requestsHTML() +
       invitesHTML() +
