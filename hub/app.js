@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0850';
-  var BUILT_AT = '2027-01-01 08:50';
+  var BUILD = 'v2027.01.01.0900';
+  var BUILT_AT = '2027-01-01 09:00';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -670,14 +670,22 @@
   }
 
   /* نداء واحد للسيرفر: مهلة + إعادة محاولة + رسالة تشغيل الخدمة */
-  /* نداء واحد للسيرفر: ميزانية ١٥ ثانية بالظبط، وبعدها رسالة واضحة */
-  var API_BUDGET = 15000;
+  /* نداء واحد للسيرفر:
+     - النت مقطوع فعلاً (fetch بيرفض فوراً أو offline): رسالة فشل في أقل من ثانية.
+     - السيرفر نايم/بيصحى (502/503/504 أو رد اتأخر): «جاري تشغيل الخدمة…» وإعادة محاولة لحد ٧٥ ثانية. */
+  var API_BUDGET = 75000;
   function apiCall(path, body, tries, deadline) {
     tries = tries || 0;
     deadline = deadline || (Date.now() + API_BUDGET);
-    var remain = Math.max(1200, deadline - Date.now());
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      netFail();
+      return Promise.resolve({ status: 0, json: {}, offline: true });
+    }
+    var t0 = Date.now();
+    var remain = Math.max(1500, deadline - Date.now());
+    var cap = Math.min(remain, 30000);
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, remain);
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, cap);
     var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) };
     if (ctrl) opts.signal = ctrl.signal;
     if (state.token && path !== '/session') opts.headers.Authorization = 'Bearer ' + state.token;
@@ -689,14 +697,26 @@
       return { status: 0, json: {} };
     }).then(function (res) {
       var retryable = res.status === 0 || res.status === 502 || res.status === 503 || res.status === 504;
-      if (retryable && tries < 3 && (deadline - Date.now()) > 2000) {
+      if (!retryable) {
+        apiBusyMsg = '';
+        paintApiNote();
+        return res;
+      }
+      /* رفض فوري في أول محاولة = النت مقطوع، مش سيرفر نايم */
+      if (res.status === 0 && tries === 0 && (Date.now() - t0) < 1500) {
+        apiBusyMsg = '';
+        paintApiNote();
+        netFail();
+        return res;
+      }
+      if (Date.now() < deadline - 2000) {
         apiBusyMsg = 'جاري تشغيل الخدمة…';
         paintApiNote();
-        return new Promise(function (r) { setTimeout(r, 1200); }).then(function () { return apiCall(path, body, tries + 1, deadline); });
+        return new Promise(function (r) { setTimeout(r, 1500); }).then(function () { return apiCall(path, body, tries + 1, deadline); });
       }
       apiBusyMsg = '';
       paintApiNote();
-      if (res.status === 0) netFail();
+      netFail();
       return res;
     });
   }
@@ -711,6 +731,8 @@
   function paintApiNote() {
     var el = document.getElementById('apiNote');
     if (el) { el.hidden = !apiBusyMsg; el.textContent = apiBusyMsg; }
+    if (apiBusyMsg && !el && paintApiNote._last !== apiBusyMsg) { paintApiNote._last = apiBusyMsg; toast(apiBusyMsg); }
+    if (!apiBusyMsg) paintApiNote._last = '';
   }
   function ensureSession() {
     if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
