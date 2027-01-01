@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false, stale: false };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false, stale: false, logLen: 0 };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -187,7 +187,7 @@ PlayBox.register({
         S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
         render();
         var dk = seatKind(S.declarer);
-        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) { net.aiWait = true; pushAction({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); return; } chooseTrump(S.declarer, su); }, 700);
+        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) { aiPush({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); return; } chooseTrump(S.declarer, su); }, 700);
         return;
       }
       var n = (S.bidder + 1) % 4;
@@ -398,7 +398,7 @@ PlayBox.register({
         setTimeout(function () {
           busy = false;
           var v = aiBid(S.bidder);
-          if (net.on) { net.aiWait = true; pushAction({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v }); return; }
+          if (net.on) { aiPush({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v }); return; }
           doBid(S.bidder, v);
         }, 650);
         return;
@@ -412,7 +412,7 @@ PlayBox.register({
         if (S.phase !== 'play' || seatKind(S.turn) !== 'ai') return;
         var c = aiPlay(S.turn);
         if (!c) return;
-        if (net.on) { net.aiWait = true; pushAction({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } }); return; }
+        if (net.on) { aiPush({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } }); return; }
         playCard(S.turn, c);
       }, level === 'hard' ? 620 : 700);
     }
@@ -746,6 +746,19 @@ PlayBox.register({
       }).catch(function () { api.toast('الحركة مابعتتش — جرّب تاني'); });
     }
 
+    /* الكمبيوتر مابيلعبش على صورة حالة قديمة: نتأكد إن السجل مازال زي ما هو قبل ما نبعت */
+    function aiPush(a) {
+      var r = R();
+      if (!r || !net.on) return;
+      r.get(net.code, 'hub').then(function (d) {
+        if (!d) return;
+        var len = (d.log || []).length;
+        if (typeof net.logLen === 'number' && len !== net.logLen) { poll(); return; }
+        net.aiWait = true;
+        pushAction(a);
+      }).catch(function () {});
+    }
+
     function applyAction(a) {
       var local = ((a.s || 0) - net.mySeat + 4) % 4;
       if (a.k === 'bid') doBid(local, a.v);
@@ -794,6 +807,7 @@ PlayBox.register({
         return false;
       }
       net.stale = false;
+      net.logLen = log.length;
       net.applied = log.length ? (log[log.length - 1].n || 0) : 0;
       render();
       step();
