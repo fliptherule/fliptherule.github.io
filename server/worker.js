@@ -28,27 +28,25 @@ const ROOM_NS = { hub: 'playbox-hub', quiz: 'playbox-quiz', chess: 'playbox-ches
 function roomUrl(ns) { return 'https://mantledb.sh/v2/' + (ROOM_NS[ns] || 'playbox-hub') + '/'; }
 function roomKey(ns) { return process.env['MKEY_' + String(ns).toUpperCase()] || ''; }
 async function roomReq(ns, path, method, body) {
-  const headers = { 'Content-Type': 'application/json' };
-  const k = roomKey(ns);
-  if (k) headers['X-Mantle-Key'] = k;
-  const ctrl = new AbortController();
-  const to = setTimeout(function () { ctrl.abort(); }, 4500);
-  const opts = { method: method || 'GET', headers: headers, signal: ctrl.signal };
-  if (body) opts.body = JSON.stringify(body);
-  let r;
+  const code = String(path).replace(/^room-/, '');
   try {
-    r = await fetch(roomUrl(ns) + path + (method === 'GET' ? '?t=' + Date.now() : ''), opts);
+    if (!method || method === 'GET') {
+      const d = await roomGet(ns, code);
+      return d ? { status: 200, json: d } : { status: 404, json: null };
+    }
+    if (method === 'POST') {
+      await roomPut(ns, code, body);
+      return { status: 200, json: { ok: true } };
+    }
+    if (method === 'DELETE') {
+      await roomDel(ns, code);
+      return { status: 200, json: { ok: true } };
+    }
   } catch (e) {
-    clearTimeout(to);
-    console.error('roomReq failed', ns, path, String(e && e.message || e));
-    return { status: 504, json: { error: 'store-timeout' } };
+    console.error('roomReq failed', ns, code, String(e && e.message || e));
+    return { status: 502, json: { error: 'store-failed' } };
   }
-  clearTimeout(to);
-  if (r.status === 404) return { status: 404, json: null };
-  const txt = await r.text();
-  let j = null;
-  try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
-  return { status: r.status, json: j };
+  return { status: 404, json: null };
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
@@ -58,20 +56,77 @@ if (!MANTLE_KEY || !SERVER_SECRET) {
   if (typeof process !== 'undefined' && typeof process.exit === 'function') process.exit(1);
 }
 
-/* ---------- mantle helpers (key never leaves the server) ---------- */
-async function mGet(path) {
-  const r = await fetch(NS + path + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY } });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error('mantle-get-' + r.status);
-  return r.json();
+/* ---------- D1 storage: لاعبين + صناديق + غرف ----------
+   (اتنقل من MantleDB لأن باقته المجانية سقفها ١٠٠ مدخل و١٠ آلاف طلب في الشهر) */
+function db() { return env.PB_DB; }
+async function q(text, params) {
+  const st = db().prepare(text);
+  const bound = (params && params.length) ? st.bind.apply(st, params) : st;
+  const r = await bound.all();
+  return (r && r.results) || [];
 }
+
+/* قراءة من التخزين القديم مرة واحدة بس لكل سجل — عشان ما نضيّعش لاعب موجود */
+async function legacyGet(path) {
+  if (!MANTLE_KEY) return null;
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(function () { ctrl.abort(); }, 2500);
+    const r = await fetch(NS + path + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY }, signal: ctrl.signal });
+    clearTimeout(to);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+async function mGet(path) {
+  const code = path.indexOf('-') > 0 ? path.slice(path.indexOf('-') + 1) : path;
+  const kind = path.slice(0, path.indexOf('-'));
+  if (kind === 'player') {
+    const rows = await q('SELECT data FROM players WHERE code=?', [code]);
+    if (rows.length) { try { return JSON.parse(rows[0].data); } catch (e) { return null; } }
+    const old = await legacyGet(path);
+    if (old) { try { await putPlayer(old); } catch (e) {} return old; }
+    return null;
+  }
+  if (kind === 'inbox') {
+    const rows = await q('SELECT data FROM inboxes WHERE code=?', [code]);
+    if (rows.length) { try { return JSON.parse(rows[0].data); } catch (e) { return null; } }
+    const old = await legacyGet(path);
+    if (old) { try { await putInbox(code, old.items || []); } catch (e) {} return old; }
+    return null;
+  }
+  return null;
+}
+
 async function mPut(path, obj) {
-  const r = await fetch(NS + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Mantle-Key': MANTLE_KEY },
-    body: JSON.stringify(obj)
-  });
-  if (!r.ok) throw new Error('mantle-put-' + r.status);
+  const kind = path.slice(0, path.indexOf('-'));
+  const code = path.slice(path.indexOf('-') + 1);
+  if (kind === 'player') {
+    await q('INSERT INTO players(code,data,updated) VALUES(?,?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data, updated=excluded.updated',
+      [code, JSON.stringify(obj), obj.updated || Date.now()]);
+    return true;
+  }
+  if (kind === 'inbox') {
+    await q('INSERT INTO inboxes(code,data,updated) VALUES(?,?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data, updated=excluded.updated',
+      [code, JSON.stringify(obj), Date.now()]);
+    return true;
+  }
+  return true;
+}
+
+async function roomGet(ns, code) {
+  const rows = await q('SELECT data FROM rooms WHERE ns=? AND code=?', [ns, code]);
+  if (!rows.length) return null;
+  try { return JSON.parse(rows[0].data); } catch (e) { return null; }
+}
+async function roomPut(ns, code, doc) {
+  await q('INSERT INTO rooms(ns,code,data,updated) VALUES(?,?,?,?) ON CONFLICT(ns,code) DO UPDATE SET data=excluded.data, updated=excluded.updated',
+    [ns, code, JSON.stringify(doc), Date.now()]);
+  return true;
+}
+async function roomDel(ns, code) {
+  await q('DELETE FROM rooms WHERE ns=? AND code=?', [ns, code]);
   return true;
 }
 
@@ -213,8 +268,11 @@ async function handle(path, body, req) {
         hub: !!roomKey('hub'), chess: !!roomKey('chess'), domino: !!roomKey('domino'), quiz: !!roomKey('quiz')
       },
       mantleLen: String(MANTLE_KEY || '').length,
-      ns: NS
+      ns: NS,
+      d1: !!env.PB_DB
     };
+    try { const c = await q('SELECT count(*) AS n FROM players', []); out.players = c.length ? c[0].n : -1; } catch (e) { out.d1Err = String(e && e.message || e).slice(0, 120); }
+    try { const c2 = await q('SELECT count(*) AS n FROM rooms', []); out.rooms = c2.length ? c2[0].n : -1; } catch (e) {}
     try {
       const g = await fetch(NS + 'diag-probe-' + Date.now() + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY } });
       out.get = g.status;
