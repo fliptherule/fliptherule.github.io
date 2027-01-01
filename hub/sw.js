@@ -1,4 +1,4 @@
-const CACHE = 'playbox-2027.01.01.229000';
+const CACHE = 'playbox-2027.01.01.233000';
 const ASSETS = [
   './', './index.html',
   './app.css', './fonts.css', './app.js',
