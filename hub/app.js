@@ -1662,7 +1662,13 @@
 
   function openGame(id) {
     var g = gameById(id);
-    if (!g) return;
+    if (!g) {
+      /* لينك غلط أو لعبة مش موجودة: رسالة واضحة بدل شاشة فاضية */
+      toast('اللعبة دي مش موجودة');
+      if (history.replaceState) history.replaceState(null, '', '#/home');
+      route();
+      return;
+    }
     if (!(activeCh && activeCh.g === id && window.PB_CHALLENGE)) window.PB_CHALLENGE = null;
     currentGame = g;
     currentObj = BY_ID[id] || null;
