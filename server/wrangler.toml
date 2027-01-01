@@ -12,4 +12,10 @@ class_name = "RoomSeq"
 tag = "v1"
 new_sqlite_classes = ["RoomSeq"]
 
-# trigger build 1798812000
+# التخزين (بدل MantleDB)
+[[d1_databases]]
+binding = "PB_DB"
+database_name = "playbox"
+database_id = "dce86af0-2e6e-4024-b316-b9bd74048a81"
+
+# trigger build 1798812600
