@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.205500';
+const BUILD = '2027.01.01.210000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -292,10 +292,11 @@ async function sha256hex(txt) {
   for (let i = 0; i < u.length; i++) out += ('0' + u[i].toString(16)).slice(-2);
   return out;
 }
-async function hashPin(pin, saltB64, iter, code) {
+async function hashPin(pin, saltB64, iter, code, legacy) {
   const salt = Uint8Array.from(atob(saltB64), function (c) { return c.charCodeAt(0); });
   const secret = (typeof SERVER_SECRET === 'string' && SERVER_SECRET) ? SERVER_SECRET : 'playbox';
-  const input = String(pin) + ':' + String(code || '') + ':' + secret;
+  /* legacy = الطريقة القديمة (من غير pepper) عشان الحسابات القديمة تقدر تدخل وتترقّى */
+  const input = legacy ? String(pin) : (String(pin) + ':' + String(code || '') + ':' + secret);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(input), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, key, 256);
   const u = new Uint8Array(bits);
@@ -309,6 +310,19 @@ function constEq(a, b) {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+async function verifyPinRec(rec, pin, code) {
+  if (!rec || !rec.salt || !rec.hash) return false;
+  const iter = Number(rec.iter) || 50000;
+  if (Number(rec.v) === 2) return constEq(await hashPin(pin, rec.salt, iter, code), rec.hash);
+  const old = await hashPin(pin, rec.salt, iter, code, true);
+  return constEq(old, rec.hash);
+}
+async function upgradePin(rec, pin, code) {
+  if (!rec || Number(rec.v) === 2) return null;
+  const salt = randB64(16);
+  return { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000, v: 2 };
+}
+
 async function resolveCode(v) {
   const up = clean(v, 32).toUpperCase();
   if (!up) return '';
@@ -862,11 +876,13 @@ async function handle(path, body, req) {
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
     }
-    const h = await hashPin(pin, pp.pin.salt, pp.pin.iter, pc);
-    if (!constEq(h, pp.pin.hash)) {
+    const good = await verifyPinRec(pp.pin, pin, pc);
+    if (!good) {
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
     }
+    const up = await upgradePin(pp.pin, pin, pc);
+    if (up) { pp.pin = up; try { await putPlayer(pp); } catch (e) {} }
     const dv = clean(body.dev, 80);
     const dHash = dv ? await sha256hex(dv) : '';
     if (dHash) {
@@ -886,13 +902,13 @@ async function handle(path, body, req) {
     if (!(await rateDb('rec:' + rc0, 5, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     const rp = await getPlayer(rc0);
     if (!rp || !rp.rec) return { status: 403, json: { error: 'bad-recovery' } };
-    const rh = await hashPin(rec, rp.rec.salt, rp.rec.iter, rc0);
-    if (!constEq(rh, rp.rec.hash)) {
+    const goodRec = await verifyPinRec(rp.rec, rec, rc0);
+    if (!goodRec) {
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-recovery' } };
     }
     const salt = randB64(16);
-    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000 };
+    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, rc0), iter: 50000, v: 2 };
     rp.rec = null;
     rp.tv = (Number(rp.tv) || 0) + 1;
     await putPlayer(rp);
@@ -1199,17 +1215,17 @@ async function handle(path, body, req) {
     if (me.pin) {
       const cur = String(body.cur || '');
       if (!cur) return { status: 403, json: { error: 'need-current-pin' } };
-      const ch = await hashPin(cur, me.pin.salt, me.pin.iter, code);
-      if (!constEq(ch, me.pin.hash)) {
+      const curOk = await verifyPinRec(me.pin, cur, code);
+      if (!curOk) {
         await new Promise(function (r) { setTimeout(r, 300); });
         return { status: 403, json: { error: 'bad-current-pin' } };
       }
     }
     const salt = randB64(16);
-    me.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000 };
+    me.pin = { salt: salt, hash: await hashPin(pin, salt, 50000, code), iter: 50000, v: 2 };
     const rec = randCode(12);
     const rsalt = randB64(16);
-    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 50000, code), iter: 50000 };
+    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 50000, code), iter: 50000, v: 2 };
     await putPlayer(me);
     const dvS = clean(body.dev, 80);
     if (dvS) {
