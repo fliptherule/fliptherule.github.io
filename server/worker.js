@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.193500';
+const BUILD = '2027.01.01.200000';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -909,7 +909,7 @@ async function handle(path, body, req) {
         }
         if (exists && (cur.json.g === 'ttt' || cur.json.g === 'domino' || cur.json.g === 'tarneeb' || cur.json.g === 'baloot')) {
           /* في إكس-أو الحقول دي بتتكتب من السيرفر بس — أي محاولة من العميل تتجاهل */
-          const keepSrv = ['moves', 'log', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq', 'seed'];
+          const keepSrv = ['moves', 'log', 'turn', 'res', 'resBy', 'resN', 'resSeats', 'host', 'guest', 'seq', 'seed', 'g', 'kind', 'members', 'owner', 'invite'];
           const joiningGuest = !cur.json.guest && doc.guest && String(doc.guest.id).toUpperCase() === code;
           for (let si = 0; si < keepSrv.length; si++) {
             const kk = keepSrv[si];
@@ -1246,6 +1246,11 @@ async function handle(path, body, req) {
       const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
       if (!doc.res) return { status: 409, json: { error: 'not-finished' } };
       if (doc.g === 'ttt' && doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
+      /* النتيجة لازم تكون من السيرفر ومطابقة لعدد الحركات الحالي */
+      if (doc.resBy === 'srv') {
+        const acts = Array.isArray(doc.log) ? doc.log.length : (Array.isArray(doc.moves) ? doc.moves.length : 0);
+        if (Number(doc.resN) !== acts) return { status: 409, json: { error: 'stale-result' } };
+      }
       let winner = '';
       if (doc.g === 'ttt') {
         if (doc.res === 'X') winner = hostId;
