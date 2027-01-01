@@ -328,6 +328,26 @@ PlayBox.register({
       var R = roomApi();
       if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
       R.sweep();
+      /* لو فيه غرفة شغالة ليّ استخدمها بدل ما أعمل واحدة جديدة */
+      var prev = R.last ? R.last('domino') : null;
+      if (prev && prev.code) {
+        R.get(prev.code, 'domino').then(function (doc) {
+          var mine = doc && doc.g === 'domino' && doc.kind === 'live' && doc.host && doc.host.id === R.me.id &&
+            !doc.guest && (!doc.exp || doc.exp > Date.now());
+          if (!mine) { createRoom(); return; }
+          online = true; mode = 'online'; mySeat = 0; seat = 0; appliedN = (doc.moves || []).length;
+          room = { code: prev.code, ns: 'domino', doc: doc };
+          showOnline();
+          newGame(doc.seed || 1); paint(); afterMove(); poll();
+        });
+        return;
+      }
+      createRoom();
+    }
+
+    function createRoom() {
+      var R = roomApi();
+      if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
       var code = R.code();
       var seed = Math.floor(Math.random() * 2000000000);
       var doc = { g: 'domino', kind: 'live', seed: seed, host: { id: R.me.id, name: R.me.name }, guest: null,
