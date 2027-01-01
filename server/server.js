@@ -123,6 +123,38 @@ function publicCard(p) {
   return { code: p.code, name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
 }
 
+/* ---------- غرف: قفل داخلي لكل غرفة + رقم متسلسل من السيرفر ---------- */
+const roomLocks = new Map();
+function withRoomLock(key, fn) {
+  const prev = roomLocks.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  roomLocks.set(key, next.then(function () {}, function () {}));
+  next.then(function () { if (roomLocks.get(key) === next) roomLocks.delete(key); }, function () {});
+  return next;
+}
+
+async function appendRoom(ns, code, seat, act) {
+  return withRoomLock(ns + ':' + code, async function () {
+    const r = await roomReq(ns, 'room-' + code, 'GET');
+    if (r.status !== 200 || !r.json) return { status: 404, json: { error: 'no-room' } };
+    const doc = r.json;
+    if (!Array.isArray(doc.log)) doc.log = [];
+    const n = (Number(doc.seq) || 0) + 1;
+    doc.seq = n;
+    const entry = { n: n, s: seat, k: act.k };
+    if (act.v !== undefined) entry.v = act.v;
+    if (act.c) entry.c = act.c;
+    if (act.su !== undefined) entry.su = act.su;
+    doc.log.push(entry);
+    if (doc.log.length > 400) doc.log = doc.log.slice(-400);
+    const raw = JSON.stringify(doc);
+    if (raw.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+    const w = await roomReq(ns, 'room-' + code, 'POST', doc);
+    if (w.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+    return { status: 200, json: { ok: true, n: n } };
+  });
+}
+
 async function handle(path, body, req) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'x';
 
@@ -161,6 +193,12 @@ async function handle(path, body, req) {
       if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
       const r = await roomReq(ns, 'room-' + code, 'POST', doc);
       return { status: r.status, json: { ok: r.status === 200 } };
+    }
+    if (which === 'append') {
+      const seat = Number(body.seat);
+      const act = body.act;
+      if (!(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') return { status: 400, json: { error: 'bad-act' } };
+      return await appendRoom(ns, code, seat, act);
     }
     if (which === 'del') {
       const r = await roomReq(ns, 'room-' + code, 'DELETE');
