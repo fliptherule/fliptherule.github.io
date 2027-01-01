@@ -226,14 +226,14 @@ PlayBox.register({
       var R = roomApi();
       if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
       R.sweep();
-      var prev = R.last ? R.last('ttt') : null;
+      var prev = R.last ? R.last('hub') : null;
       if (prev && prev.code) {
-        R.get(prev.code, 'ttt').then(function (doc) {
+        R.get(prev.code, 'hub').then(function (doc) {
           var mine = doc && doc.g === 'ttt' && doc.kind === 'live' && doc.host && doc.host.id === R.me.id &&
             !doc.guest && (!doc.exp || doc.exp > Date.now());
           if (!mine) { createRoom(); return; }
           online = true; mySeat = 'X'; appliedN = (doc.moves || []).length;
-          room = { code: prev.code, ns: 'ttt', doc: doc };
+          room = { code: prev.code, ns: 'hub', doc: doc };
           enterOnline();
         });
         return;
@@ -247,11 +247,11 @@ PlayBox.register({
       var code = R.code();
       var doc = { g: 'ttt', kind: 'live', host: { id: R.me.id, name: R.me.name }, guest: null,
         moves: [], turn: 'X', res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
-      R.put(code, doc, 'ttt').then(function (ok) {
+      R.put(code, doc, 'hub').then(function (ok) {
         if (!ok) { api.toast(R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
-        R.remember(code, 'ttt');
+        R.remember(code, 'hub');
         online = true; mySeat = 'X'; appliedN = 0;
-        room = { code: code, ns: 'ttt', doc: doc };
+        room = { code: code, ns: 'hub', doc: doc };
         enterOnline();
       });
     }
@@ -269,11 +269,11 @@ PlayBox.register({
       if (!R) return;
       online = true; appliedN = 0;
       mySeat = (L.doc.host && L.doc.host.id === R.me.id) ? 'X' : 'O';
-      room = { code: L.code, ns: 'ttt', doc: L.doc };
+      room = { code: L.code, ns: 'hub', doc: L.doc };
       if (mySeat === 'O' && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
-        R.put(L.code, L.doc, 'ttt');
-        R.remember(L.code, 'ttt');
+        R.put(L.code, L.doc, 'hub');
+        R.remember(L.code, 'hub');
       }
       (L.doc.moves || []).forEach(function (m) { if (!b[m.i]) mark(m.i, m.p); });
       appliedN = (L.doc.moves || []).length;
