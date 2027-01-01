@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.221000';
+const BUILD = '2027.01.01.222000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1037,6 +1037,23 @@ async function handle(path, body, req) {
       if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
       const mem = Array.isArray(rg.json.members) ? rg.json.members : [];
       if (mem.indexOf(code) < 0) return { status: 403, json: { error: 'not-a-member' } };
+      /* الألعاب الموثقة بتمر على /room/move بس — ده المسار اللي بيتحقق من القواعد والنتيجة.
+         /room/append بيكتب في نفس الـlog اللي الـreplay بيقرأ منه، فلو اتساب مفتوح
+         أي عضو يقدر يزوّر حركة باسم أي مقعد. */
+      const ad = rg.json;
+      if (ad.g === 'ttt' || ad.g === 'tarneeb' || ad.g === 'baloot' || ad.g === 'domino') {
+        return { status: 409, json: { error: 'use-room-move' } };
+      }
+      const aHost = ad.host && ad.host.id ? String(ad.host.id).toUpperCase() : '';
+      const aGuest = ad.guest && ad.guest.id ? String(ad.guest.id).toUpperCase() : '';
+      let mineSeat = -1;
+      if (aHost && code === aHost) mineSeat = 0;
+      else if (aGuest && code === aGuest) mineSeat = 1;
+      else {
+        const ssA = Array.isArray(ad.seats) ? ad.seats : [];
+        for (let si = 0; si < ssA.length; si++) if (ssA[si] && String(ssA[si].id).toUpperCase() === code) { mineSeat = si; break; }
+      }
+      if (seat !== mineSeat && !seatIsFree(ad, seat, aHost, aGuest)) return { status: 403, json: { error: 'not-your-seat' } };
       /* الترتيب المضمون: كل غرفة عندها Durable Object واحد بيوزّع الأرقام لوحده */
       if (env && env.ROOM_SEQ) {
         try {
