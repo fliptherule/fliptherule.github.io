@@ -613,7 +613,9 @@ PlayBox.register({
     /* المقعد اللي بيتسجل على السيرفر = المقعد المحلي + مقعدي أنا (السيرفر بيرقّم من صاحب الغرفة) */
     function srvSeat(localSeat) { return ((localSeat || 0) + (net.mySeat || 0)) % 4; }
     /* حركات الكمبيوتر لازم تتبعت للسيرفر كمان، وإلا المحرك على السيرفر بيقف عند أول مقعد فاضي */
-    function pushAi(a) { if (net.on && !net.rebuilding && !net.stale) pushAction(a); }
+    /* صاحب الغرفة بس هو اللي بيبعت حركات الكمبيوتر — لو الاتنين بعتوا نفس الحركة
+       واحد بينجح والتاني بيترفض، وبعدها الحالة المحلية بتسبق السيرفر */
+    function pushAi(a) { if (net.on && net.isHost && !net.rebuilding && !net.stale) pushAction(a); }
 
     function seatName(i) {
       var w = net.seats[i];
