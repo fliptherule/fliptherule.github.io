@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.248000';
+const BUILD = '2027.01.01.249000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -345,6 +345,16 @@ async function handleOf(code) {
   try { const p = await getPlayer(c); if (p && p.handle) return p.handle; } catch (e) {}
   return c;
 }
+function seatOfCode(d, code) {
+  const eq = function (x) { return String((x && (x.id || x)) || '').toUpperCase() === String(code).toUpperCase(); };
+  if (Array.isArray(d.seats) && d.seats.length) {
+    for (let i = 0; i < d.seats.length; i++) if (d.seats[i] && eq(d.seats[i])) return i;
+  }
+  if (d.host && eq(d.host)) return 0;
+  if (d.guest && eq(d.guest)) return 1;
+  return -1;
+}
+
 async function roomPublic(doc) {
   if (!doc) return doc;
   const out = JSON.parse(JSON.stringify(doc));
@@ -1256,7 +1266,12 @@ document.getElementById('go').onclick=function(){
       if (r.status !== 200 || !r.json) return { status: 404, json: null };
       const d = r.json;
       const members = Array.isArray(d.members) ? d.members : [];
-      if (members.indexOf(code) >= 0) return { status: 200, json: (readHandles ? await roomPublic(d) : d) };
+      const mySeat = seatOfCode(d, code);
+      if (members.indexOf(code) >= 0) {
+        const outp = readHandles ? await roomPublic(d) : d;
+        outp.you = { seat: mySeat, host: mySeat === 0 };
+        return { status: 200, json: outp };
+      }
       const seats = Array.isArray(d.seats) ? d.seats : [];
       const free = seats.length < 4 || seats.some(function (x) { return !x; });
       const iv = clean(body.iv, 32);
@@ -1267,7 +1282,8 @@ document.getElementById('go').onclick=function(){
       if (!openJoin && (!d.invite || !iv || iv !== d.invite)) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
       const proj = { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
-        seed: openJoin ? undefined : d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp };
+        seed: openJoin ? undefined : d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp,
+        you: { seat: mySeat >= 0 ? mySeat : (Array.isArray(seats) ? seats.length : 1), host: false } };
       return { status: 200, json: (readHandles ? await roomPublic(proj) : proj) };
     }
     if (which === 'put' || which === 'create') {
