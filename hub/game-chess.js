@@ -364,6 +364,25 @@ PlayBox.register({
       var R = roomApi();
       if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
       R.sweep();
+      /* لو فيه غرفة شغالة ليّ استخدمها بدل ما أعمل واحدة جديدة */
+      var prev = R.last ? R.last('chess') : null;
+      if (prev && prev.code) {
+        R.get(prev.code, 'chess').then(function (doc) {
+          var mine = doc && doc.g === 'chess' && doc.kind === 'live' && doc.host && doc.host.id === R.me.id &&
+            !doc.guest && (!doc.exp || doc.exp > Date.now());
+          if (!mine) { createRoom(); return; }
+          online = true; myColor = 'w'; appliedN = (doc.moves || []).length;
+          room = { code: prev.code, side: 'w', ns: 'chess', doc: doc };
+          showOnline(); reset(); poll();
+        });
+        return;
+      }
+      createRoom();
+    }
+
+    function createRoom() {
+      var R = roomApi();
+      if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
       var code = R.code();
       var doc = { g: 'chess', kind: 'live', seed: 1, host: { id: R.me.id, name: R.me.name }, guest: null,
         moves: [], turn: 'w', res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
