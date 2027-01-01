@@ -789,6 +789,8 @@
     return apiCall('/session', { code: myCode(), name: state.player.name }).then(function (res) {
       if (res.status === 200 && res.json.token) {
         state.token = res.json.token; state.tokenFor = myCode(); save();
+        if (res.json.me) applyServerCard(res.json.me);
+        flushMatches();
         return true;
       }
       /* مشكلة نت أو سيرفر بطيء ≠ جلسة منتهية */
@@ -832,8 +834,52 @@
     var now = Date.now();
     if (!force && state.lastPub && now - state.lastPub < 10 * 60 * 1000) return;
     state.lastPub = now; save();
-    withSession('/me', { name: state.player.name, lvl: level(), pts: totalPts(), wins: totalWins() });
+    /* الاسم بس — النقط والمستوى والفوز بتيجي من السيرفر ومش بتتبعت منه */
+    withSession('/me', { name: state.player.name });
   }
+
+  /* ---------------- نتيجة الماتش: السيرفر هو اللي بيدّي المكافأة ---------------- */
+  var MK = 'playbox.matches.v1';
+  function matchQueue() { try { return JSON.parse(localStorage.getItem(MK) || '[]') || []; } catch (e) { return []; } }
+  function matchQueueSave(a) { try { localStorage.setItem(MK, JSON.stringify(a.slice(-60))); } catch (e) {} }
+  function applyServerCard(c) {
+    if (!c || typeof c !== 'object') return;
+    if (typeof c.xp === 'number') state.xp = c.xp;
+    if (typeof c.lvl === 'number' && c.lvl > 0) state.lvl = c.lvl;
+    if (typeof c.coins === 'number') state.coins = c.coins;
+    if (typeof c.pts === 'number') state.spts = c.pts;
+    if (typeof c.wins === 'number') state.swins = c.wins;
+    save();
+    try { paintHeader(); } catch (e) {}
+  }
+  function sendMatch(item) {
+    return withSession('/match', item).then(function (res) {
+      if (res && res.json && res.json.me) { applyServerCard(res.json.me); return true; }
+      if (res && res.json && res.json.capped) return true;
+      return false;
+    });
+  }
+  function postMatch(mid, gid, win) {
+    var item = { mid: mid, g: gid, win: !!win };
+    sendMatch(item).then(function (ok) {
+      if (!ok) { var q = matchQueue(); q.push(item); matchQueueSave(q); }
+    });
+  }
+  var flushing = false;
+  function flushMatches() {
+    if (flushing || !navigator.onLine) return;
+    var q = matchQueue();
+    if (!q.length) return;
+    flushing = true;
+    matchQueueSave([]);
+    var i = 0, left = [];
+    function step() {
+      if (i >= q.length) { flushing = false; var cur = matchQueue(); matchQueueSave(left.concat(cur)); return; }
+      sendMatch(q[i++]).then(function (ok) { if (!ok) left.push(q[i - 1]); step(); });
+    }
+    step();
+  }
+  window.addEventListener('online', function () { flushMatches(); });
 
   function avaFor(name) {
     var n = String(name || '?').trim();
@@ -1670,6 +1716,8 @@
     state.coins += coins;
     state.xp += xp;
     save();
+    var mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + g.id.slice(0, 4);
+    postMatch(mid, g.id, didWin);
     publishCard();
     paintHeader();
     pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
