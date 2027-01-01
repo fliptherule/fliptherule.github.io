@@ -786,9 +786,12 @@
   var devId = (function () {
     try {
       var v = localStorage.getItem('playbox.dev.v1');
-      if (!v) { v = 'd' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('playbox.dev.v1', v); }
+      if (!v) {
+        v = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('d' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+        localStorage.setItem('playbox.dev.v1', v);
+      }
       return v;
-    } catch (e) { return 'd' + Math.random().toString(36).slice(2); }
+    } catch (e) { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('d' + Math.random().toString(36).slice(2)); }
   })();
 
   function pinOverlay(mode, onSubmit) {
