@@ -483,7 +483,7 @@
     toast('البلاغ اتسجل — هيتراجع لما السيرفر يشتغل');
   }
   function inviteFriend(c) {
-    var link = location.origin + location.pathname + '?invite=' + encodeURIComponent(c) + '&from=' + encodeURIComponent(state.player.id);
+    var link = location.origin + location.pathname + '?invite=' + encodeURIComponent(c) + '&from=' + encodeURIComponent(roomMeId());
     var txt = 'تعالى نلعب على PlayBox: ' + link;
     if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); }
     else if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('لينك الدعوة اتنسخ'); }).catch(function () { toast('مش عارف أنسخ — اللينك: ' + link); }); }
@@ -1059,8 +1059,8 @@
 
   function sendRequest(code) {
     code = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    if (code.length < 4) return Promise.resolve({ ok: false, msg: 'الكود قصير — لازم ٤ حروف أو أرقام على الأقل' });
-    if (code === myCode()) return Promise.resolve({ ok: false, msg: 'ده كودك إنت — ابعت الكود لصاحبك وهو يبعتهولك' });
+    if (code.length < 6) return Promise.resolve({ ok: false, msg: 'المعرّف قصير — لازم ٦ حروف أو أرقام على الأقل' });
+    if (code === String(roomMeId()).toUpperCase()) return Promise.resolve({ ok: false, msg: 'ده معرّفك إنت — ابعت المعرّف لصاحبك وهو يبعتهولك' });
     if (friendFind(code) >= 0) return Promise.resolve({ ok: false, msg: 'ده صاحبك بالفعل' });
     var idem = myCode() + '-' + code + '-' + Date.now();
     return withSession('/friend/request', { to: code, idem: idem }).then(function (res) {
@@ -1267,13 +1267,13 @@
     }
     html += '<div class="sec"><h2>أصدقائي</h2><span class="cnt">' + (state.social.friends || []).length + '</span></div>' +
       '<div class="chcard" style="padding:12px 14px">' +
-        '<div class="chlbl" style="margin:0 0 6px">كودك — ابعت الرقم ده لصاحبك</div>' +
+        '<div class="chlbl" style="margin:0 0 6px">معرّفك العام — ابعت الرقم ده لصاحبك</div>' +
         '<div style="display:flex;gap:8px;align-items:center">' +
-          '<b style="flex:1;direction:ltr;text-align:left;font-size:15px;letter-spacing:1px">' + myCode() + '</b>' +
-          '<button class="btn ghost sm" id="myCodeShare">ابعت الكود</button>' +
+          '<b style="flex:1;direction:ltr;text-align:left;font-size:15px;letter-spacing:1px">' + roomMeId() + '</b>' +
+          '<button class="btn ghost sm" id="myCodeShare">ابعت المعرّف</button>' +
         '</div>' +
         '<div style="display:flex;gap:8px;margin-top:10px">' +
-          '<input id="friendCode" maxlength="24" placeholder="اكتب كود صاحبك" style="flex:1;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.25);color:#fff;padding:10px;font-size:13px;direction:ltr;text-align:left" />' +
+          '<input id="friendCode" maxlength="24" placeholder="اكتب معرّف صاحبك" style="flex:1;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.25);color:#fff;padding:10px;font-size:13px;direction:ltr;text-align:left" />' +
           '<button class="btn accent sm" id="friendAdd">ابعت طلب</button>' +
         '</div>' +
         '<div class="fmsg bad" id="friendMsg" hidden></div>' +
@@ -1315,7 +1315,7 @@
     }
     var mc = document.getElementById('myCodeShare');
     if (mc) mc.addEventListener('click', function () {
-      var txt = 'كودي على PlayBox: ' + myCode() + ' — ابعتلي طلب صداقة';
+      var txt = 'معرّفي على PlayBox: ' + roomMeId() + ' — ابعتلي طلب صداقة';
       if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
       if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('الكود اتنسخ'); }).catch(function () { toast(txt); }); return; }
       toast(txt);
