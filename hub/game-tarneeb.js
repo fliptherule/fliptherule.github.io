@@ -859,9 +859,9 @@ PlayBox.register({
     window.__pbTarneeb = {
       state: function () { return S; },
       legal: function (seat) { return legalCards(seat === undefined ? 0 : seat); },
-      bid: function (v) { if (net.on) pushAction({ k: 'bid', s: net.mySeat, v: v }); doBid(0, v); },
+      bid: function (v) { if (net.on) { pushAction({ k: 'bid', s: net.mySeat, v: v }); return 'sent'; } doBid(0, v); return 'local'; },
       trump: function (s) { chooseTrumpLocal(s); },
-      play: function (r, s) { if (net.on) pushAction({ k: 'play', s: net.mySeat, c: { r: r, s: s } }); return playCard(0, { r: r, s: s }); },
+      play: function (r, s) { if (net.on) { pushAction({ k: 'play', s: net.mySeat, c: { r: r, s: s } }); return 'sent'; } return playCard(0, { r: r, s: s }); },
       net: function () { return { on: net.on, seat: net.mySeat, code: net.code, started: net.started, applied: net.applied, seen: net.seen.slice(0) }; },
       turn: function () { return { phase: S.phase, turn: S.turn, bidder: S.bidder, highBid: S.highBid, over: over }; },
       aiPlay: function (seat) { return aiPlay(seat); },
