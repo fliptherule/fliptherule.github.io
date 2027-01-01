@@ -283,7 +283,7 @@ PlayBox.register({
     root.innerHTML =
       '<div class="levels" id="chMode">' +
         '<button class="lvl on" data-mode="ai">مع الكمبيوتر</button>' +
-        '<button class="lvl" data-mode="online">مع صاحبك (لينك)</button>' +
+        '<button class="lvl" data-mode="online">تحدي صاحبك 🤺</button>' +
       '</div>' +
       '<div id="chOn" style="display:none;margin-bottom:8px"></div>' +
       '<div class="levels" id="chLevels">' +
