@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.239000';
+const BUILD = '2027.01.01.240000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1007,7 +1007,7 @@ async function handle(path, body, req) {
   }
 
   /* ---------- صفحة توزيع الأكواد: كلمة سر إدارية مستقلة، مش مرتبطة بأي حساب لاعب ---------- */
-  if (path === '/admin' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list') {
+  if (path === '/admin' || path === '/admin/info' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list') {
     const hasAdmin = !!(await getFlag('admin_hash'));
     const startedAt = Number(await getFlag('admin_setup_start') || 0);
     const SETUP_WINDOW = 30 * 60000;
