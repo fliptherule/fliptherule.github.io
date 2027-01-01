@@ -652,7 +652,9 @@ PlayBox.register({
         return cardHTML(c, cls);
       }).join('');
       msgEl.textContent = statusText();
-      logEl.textContent = S.log.slice(-2).join(' · ');
+      /* سطر نتيجة الجولة بيفضل ظاهر طول الجولة اللي بعدها — عشان الأرقام تتشاف
+         وتتقارن باللوحة في أي لحظة، مش تلمح وتختفي */
+      logEl.textContent = roundNote ? (roundNote + (S.log.length ? ' · ' + S.log.slice(-1)[0] : '')) : S.log.slice(-2).join(' · ');
 
       if (S.phase === 'bid' && S.turn === 0) {
         panelEl.style.display = 'flex';
