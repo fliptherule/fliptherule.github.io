@@ -514,7 +514,9 @@ PlayBox.register({
       var R = roomApi();
       if (!R) return;
       online = true; appliedN = 0;
-      room = { code: L.code, side: (L.doc.host && L.doc.host.id === R.me.id) ? 'w' : 'b', ns: 'chess', doc: L.doc };
+      var srvSeat = (L.doc.you && typeof L.doc.you.seat === 'number') ? L.doc.you.seat : -1;
+      var mySide = srvSeat >= 0 ? (srvSeat === 0 ? 'w' : 'b') : ((L.doc.host && L.doc.host.id === R.me.id) ? 'w' : 'b');
+      room = { code: L.code, side: mySide, ns: 'chess', doc: L.doc };
       myColor = room.side;
       if (room.side === 'b' && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
