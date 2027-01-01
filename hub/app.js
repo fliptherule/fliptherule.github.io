@@ -799,6 +799,58 @@
     } catch (e) { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('d' + Math.random().toString(36).slice(2)); }
   })();
 
+  /* دخول لحساب موجود على السيرفر: كود الحساب + الرقم السري */
+  function signInWithCode(code, done) {
+    done = done || function () {};
+    var c = String(code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6,32}$/.test(c)) { done(false, 'الكود لازم يكون ٦ حروف أو أرقام على الأقل'); return; }
+    var prev = state.player || {};
+    state.player = {
+      id: c, kind: 'account', accountId: c,
+      name: prev.name || 'ضيف', avatar: prev.avatar || '',
+      since: prev.since || Date.now(),
+      guestId: prev.guestId || (prev.kind === 'guest' ? prev.id : null)
+    };
+    state.token = ''; state.tokenFor = '';
+    save();
+    ensureSession().then(function (ok) {
+      if (!ok) { done(false, sessionNetFail ? 'مش قادر أوصل للسيرفر — جرّب تاني' : 'مش قادر أدخل بالكود ده — جرّب تاني'); return; }
+      toast('دخلت على الحساب ✓');
+      try { paintHeader(); render('profile'); } catch (e) {}
+      done(true);
+    });
+  }
+
+  function signInOverlay() {
+    var ov = document.createElement('div');
+    ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
+    ov.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:340px;width:100%;text-align:center;color:#fff;font-family:inherit">' +
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">تسجيل الدخول</div>' +
+      '<div style="font-size:13px;opacity:.75;margin-bottom:14px">اكتب كود حسابك — لو عليه رقم سري هنطلبه منك بعدها</div>' +
+      '<input id="signCode" maxlength="32" autocomplete="off" placeholder="كود الحساب" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:17px;text-align:center;letter-spacing:2px;direction:ltr" />' +
+      '<div id="signErr" style="color:#ff8a8a;font-size:12.5px;margin-top:8px;display:none"></div>' +
+      '<button id="signGo" style="margin-top:14px;width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">دخول</button>' +
+      '<button id="signCancel" style="margin-top:8px;width:100%;padding:10px;border-radius:12px;border:0;background:transparent;color:#b9a9e6;font-size:13px">إلغاء</button>' +
+      '</div>';
+    document.body.appendChild(ov);
+    var inp = ov.querySelector('#signCode');
+    var err = ov.querySelector('#signErr');
+    function fail(m) { err.textContent = m; err.style.display = 'block'; }
+    function go() {
+      var v = (inp.value || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{6,32}$/.test(v)) { fail('الكود لازم يكون ٦ حروف أو أرقام على الأقل'); return; }
+      var btn = ov.querySelector('#signGo'); btn.disabled = true;
+      signInWithCode(v, function (ok, msg) {
+        if (ok) { ov.remove(); return; }
+        btn.disabled = false; fail(msg || 'مش قادر أدخل — جرّب تاني');
+      });
+    }
+    ov.querySelector('#signGo').addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    ov.querySelector('#signCancel').addEventListener('click', function () { ov.remove(); });
+    try { inp.focus(); } catch (e) {}
+  }
+
   function pinOverlay(mode, onSubmit) {
     var ov = document.createElement('div');
     ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
@@ -916,6 +968,7 @@
     if (typeof c.wins === 'number') state.swins = c.wins;
     if (c.handle) { state.social = state.social || {}; state.social.handle = c.handle; }
     if (typeof c.pin === 'boolean') state.pinOn = c.pin;
+    if (c.name && state.player) { state.player.name = String(c.name).slice(0, 14); }
     save();
     try { paintHeader(); } catch (e) {}
   }
@@ -1495,6 +1548,7 @@
       '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>' +
       '<button class="btn ghost" style="margin-top:6px" id="linkBtn">' +
         (state.player.kind === 'account' ? 'اربط حساب تاني' : 'اربط الحساب') + '</button>' +
+      '<button class="btn ghost" style="margin-top:6px" id="signInBtn2">تسجيل الدخول لحساب على النت</button>' +
       '<div id="linkBox" hidden style="margin-top:10px;padding:12px;border:1px solid var(--line-2);border-radius:14px;background:rgba(255,255,255,.04)">' +
         '<b style="display:block;font-size:13.5px;margin-bottom:6px">الربط ده على الجهاز ده بس</b>' +
         '<p style="font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 6px">مفيش حساب على النت، ومفيش مزامنة بين الأجهزة. الربط بيحوّل تقدّمك لاسم حساب إنت بتختاره، وبيفضل محفوظ في المتصفح ده لوحده.</p>' +
@@ -1628,6 +1682,8 @@
     if (lc && lbox) lc.addEventListener('click', function () { lbox.hidden = true; });
     var lg = document.getElementById('linkGo');
     if (lg) lg.addEventListener('click', doLinkAccount);
+    var si2 = document.getElementById('signInBtn2');
+    if (si2) si2.addEventListener('click', signInOverlay);
   }
 
   /* ربط الحساب: محلي بالكامل — مفيش أي طلب على النت */
@@ -1999,6 +2055,12 @@
   document.getElementById('guestBtn').addEventListener('click', function () {
     lsSet('pb.seen', '1');
     startApp();
+  });
+  var signInB = document.getElementById('signInBtn');
+  if (signInB) signInB.addEventListener('click', function () {
+    lsSet('pb.seen', '1');
+    startApp();
+    setTimeout(signInOverlay, 300);
   });
   var onbStart = document.getElementById('onbStart');
   if (onbStart) onbStart.addEventListener('click', function () {
