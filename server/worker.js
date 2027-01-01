@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.190000';
+const BUILD = '2027.01.01.190500';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -783,6 +783,23 @@ async function handle(path, body, req) {
             if (kk === 'guest' && joiningGuest) continue;
             if (cur.json[kk] !== undefined) doc[kk] = cur.json[kk]; else delete doc[kk];
           }
+          /* المقاعد: بتتغير بس لما لاعب جديد يقعد في مقعد فاضي، وقبل ما الغرفة تبدأ */
+          const curSeats = Array.isArray(cur.json.seats) ? cur.json.seats : null;
+          const newSeats = Array.isArray(doc.seats) ? doc.seats : null;
+          let seatOk = false;
+          if (curSeats && newSeats && !cur.json.started && !cur.json.res) {
+            const already = curSeats.some(function (x) { return x && String(x.id).toUpperCase() === code; });
+            if (!already) {
+              let diffs = 0, filledIdx = -1;
+              for (let si2 = 0; si2 < 4; si2++) {
+                const av = curSeats[si2] ? String(curSeats[si2].id).toUpperCase() : '';
+                const bv = newSeats[si2] ? String(newSeats[si2].id).toUpperCase() : '';
+                if (av !== bv) { diffs++; filledIdx = si2; }
+              }
+              if (diffs === 1 && filledIdx >= 0 && newSeats[filledIdx] && String(newSeats[filledIdx].id).toUpperCase() === code && !curSeats[filledIdx]) seatOk = true;
+            }
+          }
+          if (!seatOk) { if (curSeats) doc.seats = curSeats; else delete doc.seats; }
         }
         doc.members = members;
         doc.owner = cur.json.owner || (cur.json.host && cur.json.host.id) || code;
@@ -865,7 +882,7 @@ async function handle(path, body, req) {
         if (errB) return { status: 409, json: { error: errB } };
         doc.log.push(actB);
         doc.turn = stb.turn;
-        if (stb.over && stb.res) { doc.res = stb.res; doc.resBy = 'srv'; doc.resN = doc.log.length; }
+        if (stb.over && stb.res) { doc.res = stb.res; doc.resBy = 'srv'; doc.resN = doc.log.length; doc.resSeats = (doc.seats || []).map(function (x) { return x ? String(x.id).toUpperCase() : ''; }); }
         doc.seq = (Number(doc.seq) || 0) + 1;
         const rawB = JSON.stringify(doc);
         if (rawB.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
@@ -905,7 +922,7 @@ async function handle(path, body, req) {
         if (err) return { status: 409, json: { error: err } };
         doc.log.push(act);
         doc.turn = stt.turn;
-        if (stt.over && stt.res) { doc.res = stt.res; doc.resBy = 'srv'; doc.resN = doc.log.length; }
+        if (stt.over && stt.res) { doc.res = stt.res; doc.resBy = 'srv'; doc.resN = doc.log.length; doc.resSeats = (doc.seats || []).map(function (x) { return x ? String(x.id).toUpperCase() : ''; }); }
         doc.seq = (Number(doc.seq) || 0) + 1;
         const rawT = JSON.stringify(doc);
         if (rawT.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
@@ -931,7 +948,7 @@ async function handle(path, body, req) {
         if (err) return { status: 409, json: { error: err } };
         doc.moves.push(mv);
         doc.turn = st.turn;
-        if (st.over && st.result) { doc.res = st.result; doc.resBy = 'srv'; doc.resN = doc.moves.length; }
+        if (st.over && st.result) { doc.res = st.result; doc.resBy = 'srv'; doc.resN = doc.moves.length; doc.resSeats = (doc.seats || []).map(function (x) { return x ? String(x.id).toUpperCase() : ''; }); }
         doc.seq = (Number(doc.seq) || 0) + 1;
         const raw2 = JSON.stringify(doc);
         if (raw2.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
@@ -1087,9 +1104,10 @@ async function handle(path, body, req) {
         if (code === hostId) mySeat = 0;
         else if (code === guestId) mySeat = 1;
         else {
-          const ss = Array.isArray(doc.seats) ? doc.seats : [];
+          const ss = Array.isArray(doc.resSeats) ? doc.resSeats : (Array.isArray(doc.seats) ? doc.seats.map(function (x) { return x ? String(x.id).toUpperCase() : ''; }) : []);
           for (let i = 0; i < ss.length; i++) {
-            if (ss[i] && String(ss[i].id).toUpperCase() === code) { mySeat = i; break; }
+            const idv = ss[i] && ss[i].id !== undefined ? String(ss[i].id).toUpperCase() : String(ss[i] || '');
+            if (idv === code) { mySeat = i; break; }
           }
         }
         if (mySeat < 0) return { status: 403, json: { error: 'not-a-player' } };
@@ -1100,9 +1118,10 @@ async function handle(path, body, req) {
         if (code === hostId) mySeatB = 0;
         else if (code === guestId) mySeatB = 1;
         else {
-          const ss2 = Array.isArray(doc.seats) ? doc.seats : [];
+          const ss2 = Array.isArray(doc.resSeats) ? doc.resSeats : (Array.isArray(doc.seats) ? doc.seats.map(function (x) { return x ? String(x.id).toUpperCase() : ''; }) : []);
           for (let i = 0; i < ss2.length; i++) {
-            if (ss2[i] && String(ss2[i].id).toUpperCase() === code) { mySeatB = i; break; }
+            const idv2 = ss2[i] && ss2[i].id !== undefined ? String(ss2[i].id).toUpperCase() : String(ss2[i] || '');
+            if (idv2 === code) { mySeatB = i; break; }
           }
         }
         if (mySeatB < 0) return { status: 403, json: { error: 'not-a-player' } };
