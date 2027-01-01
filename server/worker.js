@@ -165,6 +165,15 @@ async function readToken(tok) {
 }
 
 /* ---------- rate limit حقيقي في D1 (العداد في الذاكرة مش مشترك بين الـisolates) ---------- */
+let matchSchema = null;
+function ensureMatchSchema() {
+  if (!matchSchema) {
+    matchSchema = q('CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, mid TEXT NOT NULL, ts INTEGER NOT NULL, pts INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code, mid))', [])
+      .catch(function (e) { matchSchema = null; throw e; });
+  }
+  return matchSchema;
+}
+
 let rateSchema = null;
 function ensureRateSchema() {
   if (!rateSchema) {
@@ -253,6 +262,13 @@ async function ensurePlayer(code, name) {
 function publicCard(p) {
   return { code: p.code, name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
 }
+/* كارت صاحب الحساب بس: فيه المحفظة والـXP — ما بيتعرضش لحد تاني */
+function selfCard(p) {
+  const c = publicCard(p);
+  c.xp = Number(p.xp) || 0;
+  c.coins = Number(p.coins) || 0;
+  return c;
+}
 
 /* ---------- غرف: قفل داخلي لكل غرفة + رقم متسلسل من السيرفر ---------- */
 const roomLocks = new Map();
@@ -306,7 +322,7 @@ async function handle(path, body, req) {
       status: 200,
       json: {
         token: token,
-        me: p ? publicCard(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, updated: Date.now() },
+        me: p ? selfCard(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, xp: 0, coins: 0, updated: Date.now() },
         friends: p ? (p.friends || []) : [],
         blocked: p ? (p.blocked || []) : [],
         store: !!p,
@@ -422,7 +438,7 @@ async function handle(path, body, req) {
   me.blocked = me.blocked || [];
 
   if (path === '/me' && (!body.name && body.lvl == null)) {
-    return { status: 200, json: { me: publicCard(me), friends: me.friends, blocked: me.blocked } };
+    return { status: 200, json: { me: selfCard(me), friends: me.friends, blocked: me.blocked } };
   }
 
   if (path === '/me') {
@@ -430,7 +446,48 @@ async function handle(path, body, req) {
     /* العميل يعدّل الاسم بس — النقط والمستوى والفوز بيتحسبوا على السيرفر */
     if (body.name != null) me.name = cleanName(body.name, 14) || me.name;
     await putPlayer(me);
-    return { status: 200, json: { me: publicCard(me) } };
+    return { status: 200, json: { me: selfCard(me) } };
+  }
+
+  /* ---------------- نتيجة ماتش: المكافأة بتتحسب هنا بس ---------------- */
+  if (path === '/match') {
+    const mid = clean(body.mid, 48);
+    const gid = clean(body.g, 16);
+    if (!mid || mid.length < 6 || !gid) return { status: 400, json: { error: 'bad-match' } };
+    if (!(await rateDb('m:' + code, 120, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    try {
+      await ensureMatchSchema();
+      const seen = await q('SELECT pts, coins, xp FROM matches WHERE code=? AND mid=?', [code, mid]);
+      if (seen.length) {
+        return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: Number(seen[0].pts) || 0, coins: Number(seen[0].coins) || 0, xp: Number(seen[0].xp) || 0 } } };
+      }
+      return await withRoomLock('p:' + code, async function () {
+        const again = await q('SELECT pts, coins, xp FROM matches WHERE code=? AND mid=?', [code, mid]);
+        if (again.length) {
+          return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: Number(again[0].pts) || 0, coins: Number(again[0].coins) || 0, xp: Number(again[0].xp) || 0 } } };
+        }
+        const cnt = await q('SELECT COUNT(*) AS n FROM matches WHERE code=? AND ts>=?', [code, Date.now() - 86400000]);
+        const last24 = Number(cnt[0] && cnt[0].n) || 0;
+        if (last24 >= 300) return { status: 200, json: { capped: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
+        const win = body.win === true;
+        const rw = win ? { pts: 30, coins: 15, xp: 40 } : { pts: 5, coins: 5, xp: 10 };
+        const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
+          [code, mid, Date.now(), rw.pts, rw.coins, rw.xp]);
+        if (!ins.length) return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
+        const fresh = (await getPlayer(code)) || me;
+        fresh.pts = (Number(fresh.pts) || 0) + rw.pts;
+        fresh.wins = (Number(fresh.wins) || 0) + (win ? 1 : 0);
+        fresh.xp = (Number(fresh.xp) || 0) + rw.xp;
+        fresh.coins = (Number(fresh.coins) || 0) + rw.coins;
+        fresh.lvl = 1 + Math.floor(fresh.xp / 100);
+        await putPlayer(fresh);
+        me.pts = fresh.pts; me.wins = fresh.wins; me.xp = fresh.xp; me.coins = fresh.coins; me.lvl = fresh.lvl;
+        return { status: 200, json: { ok: true, me: selfCard(fresh), award: rw } };
+      });
+    } catch (e) {
+      console.error('match failed', String((e && e.message) || e));
+      return { status: 503, json: { error: 'store-down' } };
+    }
   }
 
   if (path === '/friends') {
