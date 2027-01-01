@@ -241,7 +241,7 @@ PlayBox.register({
       if (S.over) { endRound(); return; }
       if (S.turn === mySeat) say(S.chain.length ? 'دورك' : 'إنت اللي بتبدأ — العب أي بلاطة');
       else if (mode === 'ai') { say('الكمبيوتر بيلعب…'); aiTurn(); }
-      else say('دور الخصم…');
+      else say('دور الخصم… (التزامن ممكن يتأخر ٤–٥ ثواني)');
     }
 
     function endRound() {
@@ -321,14 +321,16 @@ PlayBox.register({
     function makeRoom() {
       var R = roomApi();
       if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      R.sweep();
       var code = R.code();
       var seed = Math.floor(Math.random() * 2000000000);
       var doc = { g: 'domino', kind: 'live', seed: seed, host: { id: R.me.id, name: R.me.name }, guest: null,
         moves: [], res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
-      R.put(code, doc).then(function (ok) {
-        if (!ok) { api.toast('مش قادر أعمل غرفة — اتأكد من النت'); return; }
+      R.put(code, doc, 'domino').then(function (ok) {
+        if (!ok) { api.toast(R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت'); return; }
+        R.remember(code, 'domino');
         online = true; mode = 'online'; mySeat = 0; seat = 0; appliedN = 0;
-        room = { code: code, doc: doc };
+        room = { code: code, ns: 'domino', doc: doc };
         showOnline();
         newGame(seed); paint(); afterMove(); poll();
       });
@@ -336,23 +338,24 @@ PlayBox.register({
 
     function postMove(entry) {
       var R = roomApi(); if (!R || !online) return;
-      R.get(room.code).then(function (doc) {
+      R.get(room.code, room.ns).then(function (doc) {
         if (!doc) return;
         doc.moves = doc.moves || [];
         entry.w = mySeat;
         doc.moves.push(entry);
         appliedN = doc.moves.length;
-        return R.put(room.code, doc);
+        return R.put(room.code, doc, room.ns);
       });
     }
 
     function postRes(res) {
       var R = roomApi(); if (!R || !online) return;
-      R.get(room.code).then(function (doc) {
+      R.get(room.code, room.ns).then(function (doc) {
         if (!doc || doc.res) return;
         doc.res = res;
-        return R.put(room.code, doc);
+        return R.put(room.code, doc, room.ns);
       });
+      setTimeout(function () { R.del(room.code, room.ns); }, 90000);
     }
 
     function applyEntry(e) {
@@ -369,8 +372,11 @@ PlayBox.register({
       clearTimeout(pollT);
       if (!online || !room) return;
       var R = roomApi(); if (!R) return;
-      R.get(room.code).then(function (doc) {
-        if (!doc) { stat('الغرفة اتقفلت أو انتهت'); online = false; return; }
+      R.get(room.code, room.ns).then(function (doc) {
+        if (!doc) {
+          if (R.busy()) { stat(R.busyMsg); pollT = setTimeout(poll, 30000); return; }
+          stat('الغرفة اتقفلت أو انتهت'); online = false; return;
+        }
         room.doc = doc;
         if (doc.guest && doc.guest.name && mySeat === 0) stat('صاحبك ' + doc.guest.name + ' دخل الغرفة');
         var mv = doc.moves || [];
@@ -391,8 +397,8 @@ PlayBox.register({
           }, 300);
           return;
         }
-        pollT = setTimeout(poll, 1500);
-      }).catch(function () { pollT = setTimeout(poll, 3000); });
+        pollT = setTimeout(poll, S.turn === mySeat ? 15000 : 4500);
+      }).catch(function () { pollT = setTimeout(poll, 8000); });
     }
 
     function startFromLink(L) {
@@ -400,10 +406,11 @@ PlayBox.register({
       online = true; mode = 'online'; appliedN = 0;
       var isHost = L.doc.host && L.doc.host.id === R.me.id;
       mySeat = isHost ? 0 : 1; seat = mySeat;
-      room = { code: L.code, doc: L.doc };
+      room = { code: L.code, ns: 'domino', doc: L.doc };
       if (!isHost && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
-        R.put(L.code, L.doc);
+        R.put(L.code, L.doc, 'domino');
+        R.remember(L.code, 'domino');
       }
       showOnline();
       newGame(L.doc.seed);
