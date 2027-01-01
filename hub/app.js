@@ -484,7 +484,16 @@
   }
 
   /* ---------------- تحدي صاحبك (غرفة على السيرفر) ---------------- */
-  var ROOM_NS = 'https://mantledb.sh/v2/playbox-hub/';
+  var MANTLE = 'https://mantledb.sh/v2/';
+  var ROOM_NS = MANTLE + 'playbox-hub/';
+  var roomBusy = false;
+  function roomNs(gid) {
+    if (gid === 'chess') return 'chess';
+    if (gid === 'domino') return 'domino';
+    if (gid === 'quiz' || gid === 'emoji') return 'quiz';
+    return 'hub';
+  }
+  function nsUrl(ns) { return MANTLE + 'playbox-' + (ns || 'hub') + '/'; }
   var ROOM_TTL = 24 * 60 * 60 * 1000;
   var activeCh = null;
   var roomErr = '';
@@ -495,18 +504,44 @@
     for (var i = 0; i < 6; i++) out += A[Math.floor(Math.random() * A.length)];
     return out;
   }
-  function roomGet(code) {
-    return fetch(ROOM_NS + 'room-' + code + '?t=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
+  function roomGet(code, ns) {
+    return fetch(nsUrl(ns) + 'room-' + code + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 429 || r.status === 403) { roomBusy = true; return null; }
+        roomBusy = false;
+        return r.ok ? r.json() : null;
+      })
       .catch(function () { return null; });
   }
-  function roomPut(code, doc) {
-    return fetch(ROOM_NS + 'room-' + code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })
-      .then(function (r) { return r.ok; })
+  function roomPut(code, doc, ns) {
+    return fetch(nsUrl(ns) + 'room-' + code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })
+      .then(function (r) {
+        if (r.status === 429 || r.status === 403) { roomBusy = true; return false; }
+        roomBusy = false;
+        return r.ok;
+      })
       .catch(function () { return false; });
   }
-  function roomDel(code) {
-    try { fetch(ROOM_NS + 'room-' + code, { method: 'DELETE' }).catch(function () {}); } catch (e) {}
+  function roomDel(code, ns) {
+    try { fetch(nsUrl(ns) + 'room-' + code, { method: 'DELETE' }).catch(function () {}); } catch (e) {}
+  }
+
+  /* فهرس الغرف اللي عملناها: نمسح الأقدم من ساعتين عشان ما نعديش حد الـ100 مدخل */
+  var RK = 'playbox.rooms.v1';
+  function roomsLoad() { try { return JSON.parse(localStorage.getItem(RK) || '[]') || []; } catch (e) { return []; } }
+  function roomsSave(a) { try { localStorage.setItem(RK, JSON.stringify(a.slice(0, 80))); } catch (e) {} }
+  function sweepRooms() {
+    var now = Date.now(), keep = [];
+    roomsLoad().forEach(function (r) {
+      if (now - (r.at || 0) > 2 * 3600 * 1000) roomDel(r.code, r.ns);
+      else keep.push(r);
+    });
+    roomsSave(keep);
+  }
+  function rememberRoom(code, ns) {
+    var a = roomsLoad();
+    a.unshift({ code: code, ns: ns || 'hub', at: Date.now() });
+    roomsSave(a);
   }
   function challengeLink(code) { return location.origin + location.pathname + '?ch=' + code; }
   function gameName(id) { var g = id === 'flip' ? FLIP : BY_ID[id]; return g ? g.title : id; }
@@ -515,7 +550,7 @@
     if (doc && doc.kind === 'live' && doc.g) {
       if (doc.exp && Date.now() > doc.exp) { roomDel(code); return null; }
       return {
-        code: code, g: doc.g, live: true, seed: 1, n: 0,
+        code: code, g: doc.g, live: true, ns: roomNs(doc.g), seed: 1, n: 0,
         by: (doc.guest && doc.guest.name) || 'صاحبك',
         isHost: !!(doc.host && doc.host.id === state.player.id),
         theirs: null, myScore: null, exp: doc.exp
@@ -527,7 +562,7 @@
     var other = isHost ? doc.guest : doc.host;
     var mine = isHost ? doc.host : doc.guest;
     return {
-      code: code, g: doc.g, seed: doc.seed, n: doc.n || 10,
+      code: code, g: doc.g, ns: roomNs(doc.g), seed: doc.seed, n: doc.n || 10,
       by: (isHost ? (doc.guest && doc.guest.name) : (doc.host && doc.host.name)) || 'صاحبك',
       hostName: (doc.host && doc.host.name) || '',
       isHost: isHost,
@@ -538,29 +573,45 @@
   }
 
   function makeChallenge(gid) {
+    sweepRooms();
     var code = roomCode();
     var doc = {
       g: gid, seed: Math.floor(Math.random() * 2147483647), n: 10,
       host: { id: state.player.id, name: state.player.name, score: null },
       guest: null, created: Date.now(), exp: Date.now() + ROOM_TTL, v: 1
     };
-    return roomPut(code, doc).then(function (ok) {
+    return roomPut(code, doc, roomNs(gid)).then(function (ok) {
       if (!ok) return { ok: false, msg: 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني' };
       state.rooms.unshift({ code: code, g: gid, at: Date.now() });
       state.rooms = state.rooms.slice(0, 10);
       save();
+      rememberRoom(code, roomNs(gid));
       return { ok: true, code: code, link: challengeLink(code) };
     });
+  }
+
+  /* اللينك مش بيقول اللعبة، فبندور على الغرفة في مساحات اللعب كلها */
+  function roomFind(code) {
+    var order = ['hub', 'chess', 'domino', 'quiz'];
+    var i = 0;
+    function step() {
+      if (i >= order.length) return Promise.resolve({ doc: null, ns: null });
+      var ns = order[i++];
+      return roomGet(code, ns).then(function (d) { return d ? { doc: d, ns: ns } : step(); });
+    }
+    return step();
   }
 
   function loadRoomByCode(code) {
     roomLoading = true; roomErr = '';
     if (currentTab === 'friends') render('friends');
-    roomGet(code).then(function (doc) {
+    roomFind(code).then(function (found) {
+      var doc = found.doc;
       roomLoading = false;
       if (!doc) { roomErr = 'الغرفة مش موجودة أو انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
       activeCh = applyRoom(code, doc);
       if (!activeCh) { roomErr = 'الغرفة انتهت (الغرف بتقعد ٢٤ ساعة)'; if (currentTab === 'friends') render('friends'); return; }
+      if (found.ns) activeCh.ns = found.ns;
       if (activeCh.live) { window.PB_LIVE = { code: code, doc: doc }; openGame(activeCh.g); return; }
       activeCh.mode = activeCh.theirs === null ? 'waiting' : 'compare';
       if (currentTab === 'friends') render('friends');
@@ -577,13 +628,13 @@
 
   function postResult(score) {
     if (!activeCh) return Promise.resolve(false);
-    return roomGet(activeCh.code).then(function (doc) {
+    return roomGet(activeCh.code, activeCh.ns).then(function (doc) {
       if (!doc) return false;
       var me = { id: state.player.id, name: state.player.name, score: score, at: Date.now() };
       if (doc.host && doc.host.id === state.player.id) doc.host = me;
       else if (!doc.guest || doc.guest.id === state.player.id) doc.guest = me;
       else return false;
-      return roomPut(activeCh.code, doc);
+      return roomPut(activeCh.code, doc, activeCh.ns);
     });
   }
 
@@ -1194,6 +1245,9 @@
   window.PB_ROOM = {
     get: roomGet, put: roomPut, del: roomDel,
     code: roomCode, link: challengeLink, share: shareLink,
+    ns: roomNs, sweep: sweepRooms, remember: rememberRoom,
+    busy: function () { return roomBusy; },
+    busyMsg: 'الخدمة مشغولة دلوقتي — العب مع الكمبيوتر وجرّب تاني بعد شوية',
     me: state.player
   };
 
