@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.125025';
-  var BUILT_AT = '2027-01-01 12:50';
+  var BUILD = 'v2027.01.01.131113';
+  var BUILT_AT = '2027-01-01 13:11';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -1807,6 +1807,9 @@
   /* transport for live two-player games (chess, domino) */
   window.PB_ROOM = {
     get: roomGet, put: roomPut, del: roomDel,
+    append: function (code, seat, act, ns) {
+      return withSession('/room/append', { ns: ns || 'hub', code: code, seat: seat, act: act });
+    },
     code: roomCode, link: challengeLink, share: shareLink,
     ns: roomNs, sweep: sweepRooms, remember: rememberRoom, last: lastRoom,
     busy: function () { return roomBusy; },
