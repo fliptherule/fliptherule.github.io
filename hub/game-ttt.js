@@ -2,7 +2,7 @@
 PlayBox.register({
   id: 'ttt',
   title: 'إكس-أو',
-  line: '٣ جولات ضد الكمبيوتر · ٣ مستويات',
+  line: '٣ جولات ضد الكمبيوتر · أو تحدي صاحبك',
   unit: 'نقطة',
   icon: '⭕',
   art: '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -18,9 +18,16 @@ PlayBox.register({
     var level = 'mid';
     var round = 1, wins = 0, draws = 0, losses = 0;
     var b, locked, over, roundOver;
+    var online = false, room = null, pollT = null, appliedN = 0, mySeat = 'X', busy = false;
+    function roomApi() { return window.PB_ROOM || null; }
 
     root.innerHTML =
-      '<div class="levels">' +
+      '<div class="levels" id="tttMode">' +
+        '<button class="lvl on" data-mode="ai">مع الكمبيوتر</button>' +
+        '<button class="lvl" data-mode="online">تحدي صاحبك</button>' +
+      '</div>' +
+      '<div id="tttOn" style="display:none;margin-bottom:8px"></div>' +
+      '<div class="levels" id="tttLvls">' +
         '<button class="lvl" data-lvl="easy">سهل</button>' +
         '<button class="lvl on" data-lvl="mid">متوسط</button>' +
         '<button class="lvl" data-lvl="hard">صعب</button>' +
@@ -173,7 +180,9 @@ PlayBox.register({
 
     grid.addEventListener('click', function (e) {
       var c = e.target.closest('.cellttt');
-      if (c) playerMove(Number(c.getAttribute('data-i')));
+      if (!c) return;
+      var i = Number(c.getAttribute('data-i'));
+      if (online) onlineMove(i); else playerMove(i);
     });
 
     root.addEventListener('click', function (e) {
@@ -187,8 +196,185 @@ PlayBox.register({
       newRound();
     });
 
-    this.unmount = function () {};
-    newRound();
+    /* ---------------- وضع التحدي مع صاحبك ---------------- */
+    var onEl = root.querySelector('#tttOn');
+    var lvlsEl = root.querySelector('#tttLvls');
+
+    function showOnline() {
+      var R = roomApi(); if (!R || !room) return;
+      var link = R.link(room.code);
+      onEl.innerHTML =
+        '<div class="chcard" style="padding:10px 12px;margin:0">' +
+          '<div class="chlbl" style="margin:0 0 6px">غرفة ' + room.code + ' · إنت ' + (mySeat === 'X' ? 'X' : 'O') + '</div>' +
+          (mySeat === 'X' ? '<input class="churl" readonly value="' + link + '" /><button class="btn accent" id="tttShare" style="width:100%">ابعت اللينك لصاحبك</button>' : '') +
+          '<div class="chnote" id="tttStat">' + (mySeat === 'X' ? 'مستني صاحبك يدخل باللينك…' : 'إنت دخلت غرفة ' + room.code) + '</div>' +
+        '</div>';
+      onEl.style.display = 'block';
+      var sh = root.querySelector('#tttShare');
+      if (sh) sh.addEventListener('click', function () { R.share(link); });
+    }
+    function setOnlineStat(t) { var el = root.querySelector('#tttStat'); if (el) el.textContent = t; }
+
+    function newOnlineBoard() {
+      b = ['', '', '', '', '', '', '', '', ''];
+      locked = false; over = false; roundOver = false;
+      cells.forEach(function (c) { c.textContent = ''; c.className = 'cellttt'; });
+      setMsg(mySeat === 'X' ? 'إنت X · ابدأ' : 'إنت O · مستني صاحبك');
+    }
+
+    function makeRoom() {
+      var R = roomApi();
+      if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      R.sweep();
+      var prev = R.last ? R.last('ttt') : null;
+      if (prev && prev.code) {
+        R.get(prev.code, 'ttt').then(function (doc) {
+          var mine = doc && doc.g === 'ttt' && doc.kind === 'live' && doc.host && doc.host.id === R.me.id &&
+            !doc.guest && (!doc.exp || doc.exp > Date.now());
+          if (!mine) { createRoom(); return; }
+          online = true; mySeat = 'X'; appliedN = (doc.moves || []).length;
+          room = { code: prev.code, ns: 'ttt', doc: doc };
+          enterOnline();
+        });
+        return;
+      }
+      createRoom();
+    }
+
+    function createRoom() {
+      var R = roomApi();
+      if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      var code = R.code();
+      var doc = { g: 'ttt', kind: 'live', host: { id: R.me.id, name: R.me.name }, guest: null,
+        moves: [], turn: 'X', res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
+      R.put(code, doc, 'ttt').then(function (ok) {
+        if (!ok) { api.toast(R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+        R.remember(code, 'ttt');
+        online = true; mySeat = 'X'; appliedN = 0;
+        room = { code: code, ns: 'ttt', doc: doc };
+        enterOnline();
+      });
+    }
+
+    function enterOnline() {
+      lvlsEl.style.display = 'none';
+      showOnline();
+      newOnlineBoard();
+      paint();
+      poll();
+    }
+
+    function startFromLink(L) {
+      var R = roomApi();
+      if (!R) return;
+      online = true; appliedN = 0;
+      mySeat = (L.doc.host && L.doc.host.id === R.me.id) ? 'X' : 'O';
+      room = { code: L.code, ns: 'ttt', doc: L.doc };
+      if (mySeat === 'O' && !L.doc.guest) {
+        L.doc.guest = { id: R.me.id, name: R.me.name };
+        R.put(L.code, L.doc, 'ttt');
+        R.remember(L.code, 'ttt');
+      }
+      (L.doc.moves || []).forEach(function (m) { if (!b[m.i]) mark(m.i, m.p); });
+      appliedN = (L.doc.moves || []).length;
+      enterOnline();
+    }
+
+    function onlineMove(i) {
+      if (!online || !room || over || busy || b[i]) return;
+      var R = roomApi(); if (!R) return;
+      if ((room.doc && room.doc.turn && room.doc.turn !== mySeat)) { setMsg('دور صاحبك دلوقتي'); return; }
+      busy = true;
+      mark(i, mySeat);
+      var w = winner(b);
+      var R2 = roomApi();
+      R2.get(room.code, room.ns).then(function (doc) {
+        if (!doc) { busy = false; return; }
+        doc.moves = doc.moves || [];
+        doc.moves.push({ i: i, p: mySeat });
+        doc.turn = mySeat === 'X' ? 'O' : 'X';
+        if (w) { doc.res = w.p; }
+        appliedN = doc.moves.length;
+        room.doc = doc;
+        return R2.put(room.code, doc, room.ns).then(function () {
+          busy = false;
+          if (w) endOnline(w.p);
+          else setMsg('دور صاحبك…');
+        });
+      }).catch(function () { busy = false; });
+    }
+
+    function endOnline(res) {
+      over = true;
+      clearTimeout(pollT);
+      var iWon = (res === mySeat);
+      var iLost = (res !== mySeat && res !== 'draw');
+      if (iWon) { wins++; setMsg('كسبت صاحبك! ✓'); } else if (iLost) { losses++; setMsg('صاحبك كسب'); } else { draws++; setMsg('تعادل'); }
+      paint();
+      api.vibrate(iWon ? 40 : 12);
+      setTimeout(function () {
+        api.end(wins * 2 + draws, {
+          win: iWon, heading: iWon ? 'كسبت صاحبك!' : (iLost ? 'خسرت من صاحبك' : 'تعادل'),
+          label: 'مرات فوزك', note: 'غرفة ' + (room ? room.code : '')
+        });
+      }, 600);
+    }
+
+    function poll() {
+      clearTimeout(pollT);
+      if (!online || !room || over) return;
+      var R = roomApi(); if (!R) return;
+      R.get(room.code, room.ns).then(function (doc) {
+        if (doc) {
+          room.doc = doc;
+          if (mySeat === 'X' && doc.guest) setOnlineStat('صاحبك دخل الغرفة');
+          var ms = doc.moves || [];
+          for (var k = appliedN; k < ms.length; k++) {
+            var m = ms[k];
+            if (m && m.i >= 0 && !b[m.i]) mark(m.i, m.p);
+          }
+          appliedN = ms.length;
+          if (doc.res && !over) { endOnline(doc.res); return; }
+          if (!over) {
+            var w = winner(b);
+            if (w) { endOnline(w.p); return; }
+            setMsg(doc.turn === mySeat ? 'دورك' : 'دور صاحبك…');
+          }
+        }
+        if (!over) pollT = setTimeout(poll, 4500);
+      }).catch(function () { if (!over) pollT = setTimeout(poll, 4500); });
+    }
+
+    root.addEventListener('click', function (e) {
+      var md = e.target.closest('[data-mode]');
+      if (!md) return;
+      var m = md.getAttribute('data-mode');
+      Array.prototype.forEach.call(root.querySelectorAll('#tttMode .lvl'), function (x) { x.classList.toggle('on', x === md); });
+      if (m === 'ai') {
+        online = false; clearTimeout(pollT); room = null; over = false;
+        onEl.style.display = 'none'; onEl.innerHTML = '';
+        lvlsEl.style.display = 'flex';
+        wins = draws = losses = 0; round = 1;
+        newRound();
+      } else { makeRoom(); }
+    });
+
+    if (window.PB_LIVE && window.PB_LIVE.doc && window.PB_LIVE.doc.g === 'ttt') {
+      var L0 = window.PB_LIVE; window.PB_LIVE = null;
+      var mBtn = root.querySelector('#tttMode [data-mode="online"]');
+      if (mBtn) Array.prototype.forEach.call(root.querySelectorAll('#tttMode .lvl'), function (x) { x.classList.toggle('on', x === mBtn); });
+      startFromLink(L0);
+    }
+
+    /* test hook */
+    window.__pbTtt = {
+      state: function () { return { b: b, online: online, seat: mySeat, code: room ? room.code : '', over: over }; },
+      play: function (i) { if (online) onlineMove(i); else playerMove(i); return 'ok'; },
+      online: function () { return online; }
+    };
+
+    this.unmount = function () { clearTimeout(pollT); try { delete window.__pbTtt; } catch (e) {} };
+    if (!online) newRound();
   },
 
   unmount: function () {}
