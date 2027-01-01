@@ -3,4 +3,13 @@ main = "worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
-# trigger build 1798807035
+# ترتيب /room/append المضمون: كائن واحد لكل غرفة
+[[durable_objects.bindings]]
+name = "ROOM_SEQ"
+class_name = "RoomSeq"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomSeq"]
+
+# trigger build 1798807036
