@@ -509,14 +509,33 @@ async function handle(path, body, req) {
   if (path === '/board') {
     if (!(await rateDb('b:' + code, 60, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     try {
+      const best = new Map();
+      function add(n, sc) {
+        const nm = String(n || '').trim().slice(0, 20);
+        const v = Number(sc) || 0;
+        if (!nm || v <= 0) return;
+        const k = nm.toLowerCase();
+        if (!best.has(k) || best.get(k) < v) best.set(k, v);
+      }
+      /* القديم: للعرض بس، من غير ربط بحساب */
+      try {
+        const leg = await q('SELECT n, s FROM legacy_board', []);
+        for (let i = 0; i < leg.length; i++) add(leg[i].n, leg[i].s);
+      } catch (e) { console.error('legacy board read failed', String((e && e.message) || e)); }
+      /* الجديد: من سجلات اللاعبين، من غير حسابات الاختبار */
       const rows = await q('SELECT data FROM players ORDER BY updated DESC LIMIT 3000', []);
-      const out = [];
+      const TESTNAME = { 'x': 1, 'rl': 1, 'zz': 1, 'فحص': 1, 'ترتيب': 1, 'توكن': 1, 'اقتصاد': 1, 'اختبار': 1 };
       for (let i = 0; i < rows.length; i++) {
         let p = null;
         try { p = JSON.parse(rows[i].data); } catch (e) { p = null; }
         if (!p || !p.name) continue;
-        out.push({ n: String(p.name).slice(0, 14), s: Number(p.pts) || 0 });
+        if (Number(p.test) === 1) continue;
+        const nm = String(p.name).trim();
+        if (TESTNAME[nm.toLowerCase()] || /^(x|rl|zz|acl|ip\d|test)/i.test(nm)) continue;
+        add(nm, p.pts);
       }
+      const out = [];
+      best.forEach(function (v, k) { out.push({ n: k, s: v }); });
       out.sort(function (a, b) { return b.s - a.s; });
       return { status: 200, json: { rows: out.slice(0, 50) } };
     } catch (e) {
