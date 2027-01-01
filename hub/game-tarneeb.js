@@ -665,17 +665,39 @@ PlayBox.register({
       net.on = true; net.isHost = (doc.host && doc.host.id === myId()); net.code = L.code; net.doc = doc;
       net.seats = doc.seats || [{ id: doc.host.id, name: doc.host.name }, null, null, null];
       net.seed = doc.seed;
-      var seat = -1;
-      for (var i = 0; i < 4; i++) if (net.seats[i] && net.seats[i].id === myId()) seat = i;
-      if (seat < 0) {
-        for (var j = 1; j < 4; j++) if (!net.seats[j]) { seat = j; break; }
-        if (seat < 0) { api.toast('الغرفة كاملة (٤ لاعبين)'); return; }
-        net.seats[seat] = { id: myId(), name: myName() };
-        doc.seats = net.seats;
-        r.put(L.code, doc, 'hub');
-        r.remember(L.code, 'hub');
+      function freeSeat() {
+        for (var i = 0; i < 4; i++) if (net.seats[i] && net.seats[i].id === myId()) return i;
+        for (var j = 1; j < 4; j++) if (!net.seats[j]) return j;
+        return -1;
       }
+      /* أكتر من واحد بيدخل في نفس اللحظة ممكن ياخدوا نفس المقعد — بنتأكد من الغرفة بعد الكتابة */
+      var seat = freeSeat();
+      if (seat < 0) { api.toast('الغرفة كاملة (٤ لاعبين)'); return; }
       net.mySeat = seat;
+      net.seats[seat] = { id: myId(), name: myName() };
+      doc.seats = net.seats;
+      r.put(L.code, doc, 'hub');
+      r.remember(L.code, 'hub');
+      (function verifySeat(n) {
+        if (n > 4) return;
+        r.get(L.code, 'hub').then(function (d) {
+          if (!d || !d.seats) return;
+          var mineSeat = -1;
+          for (var i = 0; i < 4; i++) if (d.seats[i] && d.seats[i].id === myId()) mineSeat = i;
+          if (mineSeat >= 0) {
+            net.seats = d.seats; net.mySeat = mineSeat;
+            if (net.started) render(); 
+            return;
+          }
+          net.seats = d.seats;
+          var free = freeSeat();
+          if (free < 0) { api.toast('الغرفة كاملة (٤ لاعبين)'); return; }
+          net.mySeat = free;
+          net.seats[free] = { id: myId(), name: myName() };
+          d.seats = net.seats;
+          r.put(L.code, d, 'hub').then(function () { setTimeout(function () { verifySeat(n + 1); }, 900); });
+        }).catch(function () { setTimeout(function () { verifySeat(n + 1); }, 900); });
+      })(0);
       net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0]; net.sent = [[], [], [], []];
       netEl.style.display = 'block';
       if (doc.started) { startGame(); return; }
