@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.183000';
+const BUILD = '2027.01.01.183500';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -403,6 +403,137 @@ function domReplay(seed, moves) {
   return st;
 }
 
+
+/* ---------- محرك الطرنيب على السيرفر: نفس قواعد اللعبة، والنتيجة بتتطلع هنا ---------- */
+function tarRng(seed) {
+  let x = (seed >>> 0) || 1;
+  return function () {
+    x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0;
+    return x / 4294967296;
+  };
+}
+function tarRoundSeed(seed, round) {
+  const x = (((seed >>> 0) ^ Math.imul(round + 7, 2654435761)) >>> 0);
+  return x || 1;
+}
+function tarDeck(seed) {
+  const d = [];
+  for (let s = 0; s < 4; s++) for (let r = 2; r <= 14; r++) d.push({ r: r, s: s });
+  const rnd = tarRng(seed);
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const t = d[i]; d[i] = d[j]; d[j] = t;
+  }
+  return d;
+}
+const TAR_TARGET = 41;
+function tarNew(seed) {
+  return { seed: seed >>> 0, pts: [0, 0], round: 0, dealer: 0, hands: [[], [], [], []], trick: [],
+    trump: -1, declarer: -1, bid: 0, turn: 0, leader: 0, tricks: [0, 0], phase: 'bid',
+    bidder: 0, highBid: 0, highBidder: -1, passed: [false, false, false, false], over: false, res: null };
+}
+function tarDeal(st) {
+  st.round++;
+  const d = tarDeck(tarRoundSeed(st.seed, st.round));
+  st.hands = [d.slice(0, 13), d.slice(13, 26), d.slice(26, 39), d.slice(39, 52)];
+  st.trick = []; st.trump = -1; st.declarer = -1; st.bid = 0; st.tricks = [0, 0];
+  st.phase = 'bid'; st.bidder = st.dealer; st.highBid = 0; st.highBidder = -1;
+  st.passed = [false, false, false, false]; st.turn = st.bidder;
+}
+function tarNextBidder(st) {
+  let live = [0, 1, 2, 3].filter(function (i) { return !st.passed[i]; });
+  if (st.highBidder >= 0) live = live.filter(function (i) { return i !== st.highBidder; });
+  if (live.length === 0 || (st.highBid >= 13 && st.highBidder >= 0)) {
+    if (st.highBidder < 0) { tarDeal(st); return; }
+    st.phase = 'trump'; st.declarer = st.highBidder; st.bid = st.highBid;
+    st.turn = st.declarer; st.bidder = st.declarer;
+    return;
+  }
+  let n = (st.bidder + 1) % 4, guard = 0;
+  while (st.passed[n] && guard++ < 8) n = (n + 1) % 4;
+  st.bidder = n; st.turn = n;
+}
+function tarBid(st, seat, val) {
+  if (st.phase !== 'bid') return 'not-bidding';
+  if (seat !== st.bidder) return 'not-your-turn';
+  if (!(val >= 0 && val <= 13)) return 'bad-bid';
+  if (val > 0 && val <= st.highBid) return 'bid-too-low';
+  if (val > 0) { st.highBid = val; st.highBidder = seat; } else { st.passed[seat] = true; }
+  tarNextBidder(st);
+  return null;
+}
+function tarTrump(st, seat, su) {
+  if (st.phase !== 'trump') return 'not-trump-phase';
+  if (seat !== st.declarer) return 'not-declarer';
+  if (!(su >= 0 && su <= 3)) return 'bad-suit';
+  st.trump = su; st.phase = 'play'; st.leader = st.declarer; st.turn = st.declarer;
+  return null;
+}
+function tarPower(st, c) { return c.s === st.trump ? c.r + 20 : c.r; }
+function tarLegal(st, seat) {
+  const hand = st.hands[seat];
+  if (!st.trick.length) return hand.slice();
+  const led = st.trick[0].c.s;
+  const follow = hand.filter(function (c) { return c.s === led; });
+  return follow.length ? follow : hand.slice();
+}
+function tarPlay(st, seat, c) {
+  if (st.phase !== 'play') return 'not-playing';
+  if (seat !== st.turn) return 'not-your-turn';
+  if (st.trick.length >= 4) return 'trick-full';
+  if (!c || !(c.s >= 0 && c.s <= 3) || !(c.r >= 2 && c.r <= 14)) return 'bad-card';
+  const legal = tarLegal(st, seat);
+  if (!legal.some(function (x) { return x.r === c.r && x.s === c.s; })) return 'illegal-card';
+  let idx = -1;
+  for (let i = 0; i < st.hands[seat].length; i++) if (st.hands[seat][i].r === c.r && st.hands[seat][i].s === c.s) { idx = i; break; }
+  st.hands[seat].splice(idx, 1);
+  st.trick.push({ seat: seat, c: { r: c.r, s: c.s } });
+  st.turn = (st.turn + 1) % 4;
+  if (st.trick.length === 4) tarFinishTrick(st);
+  return null;
+}
+function tarFinishTrick(st) {
+  let best = st.trick[0];
+  for (let i = 1; i < st.trick.length; i++) if (tarPower(st, st.trick[i].c) > tarPower(st, best.c)) best = st.trick[i];
+  const w = best.seat;
+  st.tricks[w % 2]++;
+  st.trick = []; st.leader = w; st.turn = w;
+  if (st.hands[0].length === 0) tarScore(st);
+}
+function tarScore(st) {
+  const decl = st.declarer % 2, def = 1 - decl, made = st.tricks[decl];
+  if (made >= st.bid) {
+    let gained = st.bid;
+    if (made === 13) gained += 13;
+    st.pts[decl] += gained;
+  } else {
+    st.pts[def] += st.bid;
+  }
+  if (st.pts[0] >= TAR_TARGET || st.pts[1] >= TAR_TARGET) {
+    st.over = true;
+    st.res = st.pts[0] >= TAR_TARGET ? (st.pts[0] >= st.pts[1] ? 'W0' : 'W1') : 'W1';
+    return;
+  }
+  st.dealer = (st.dealer + 1) % 4;
+  tarDeal(st);
+}
+function tarReplay(seed, actions) {
+  const st = tarNew(seed);
+  tarDeal(st);
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i] || {};
+    const seat = Number(a.s);
+    let err = null;
+    if (a.k === 'bid') err = tarBid(st, seat, Number(a.v));
+    else if (a.k === 'trump') err = tarTrump(st, seat, Number(a.su));
+    else if (a.k === 'play') err = tarPlay(st, seat, a.c);
+    else err = 'bad-action';
+    if (err) return null;
+    if (st.over) break;
+  }
+  return st;
+}
+
 async function appendRoom(ns, code, seat, act) {
   return withRoomLock(ns + ':' + code, async function () {
     const r = await roomReq(ns, 'room-' + code, 'GET');
@@ -509,9 +640,9 @@ async function handle(path, body, req) {
             if (doc[kk] === undefined && cur.json[kk] !== undefined) doc[kk] = cur.json[kk];
           }
         }
-        if (exists && (cur.json.g === 'ttt' || cur.json.g === 'domino')) {
+        if (exists && (cur.json.g === 'ttt' || cur.json.g === 'domino' || cur.json.g === 'tarneeb' || cur.json.g === 'baloot')) {
           /* في إكس-أو الحقول دي بتتكتب من السيرفر بس — أي محاولة من العميل تتجاهل */
-          const keepSrv = ['moves', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq', 'seed'];
+          const keepSrv = ['moves', 'log', 'turn', 'res', 'resBy', 'resN', 'host', 'guest', 'seq', 'seed'];
           const joiningGuest = !cur.json.guest && doc.guest && String(doc.guest.id).toUpperCase() === code;
           for (let si = 0; si < keepSrv.length; si++) {
             const kk = keepSrv[si];
@@ -573,6 +704,46 @@ async function handle(path, body, req) {
       if (doc.res) return { status: 409, json: { error: 'over' } };
       const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
       const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
+      if (g === 'tarneeb') {
+        const mySeat = code === hostId ? 0 : (code === guestId ? 1 : -1);
+        if (mySeat < 0) {
+          const seatsNow = Array.isArray(doc.seats) ? doc.seats : [];
+          let found = -1;
+          for (let si = 0; si < seatsNow.length; si++) {
+            if (seatsNow[si] && String(seatsNow[si].id).toUpperCase() === code) { found = si; break; }
+          }
+          if (found < 0) return { status: 403, json: { error: 'not-a-player' } };
+        }
+        let seatIdx = 0;
+        if (code === hostId) seatIdx = 0;
+        else if (code === guestId) seatIdx = 1;
+        else {
+          const seatsNow2 = Array.isArray(doc.seats) ? doc.seats : [];
+          for (let si = 0; si < seatsNow2.length; si++) if (seatsNow2[si] && String(seatsNow2[si].id).toUpperCase() === code) { seatIdx = si; break; }
+        }
+        doc.log = Array.isArray(doc.log) ? doc.log : [];
+        const stt = tarReplay(Number(doc.seed) || 0, doc.log);
+        if (!stt) return { status: 409, json: { error: 'bad-history' } };
+        if (stt.over) return { status: 409, json: { error: 'over' } };
+        const act = { k: clean(body.k, 8), s: seatIdx };
+        let err = null;
+        if (act.k === 'bid') { act.v = Number(body.v); err = tarBid(stt, seatIdx, act.v); }
+        else if (act.k === 'trump') { act.su = Number(body.su); err = tarTrump(stt, seatIdx, act.su); }
+        else if (act.k === 'play') {
+          act.c = { s: Number(body.c && body.c.s), r: Number(body.c && body.c.r) };
+          err = tarPlay(stt, seatIdx, act.c);
+        } else err = 'bad-action';
+        if (err) return { status: 409, json: { error: err } };
+        doc.log.push(act);
+        doc.turn = stt.turn;
+        if (stt.over && stt.res) { doc.res = stt.res; doc.resBy = 'srv'; doc.resN = doc.log.length; }
+        doc.seq = (Number(doc.seq) || 0) + 1;
+        const rawT = JSON.stringify(doc);
+        if (rawT.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+        const wT = await roomReq(ns, 'room-' + rc, 'POST', doc);
+        if (wT.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+        return { status: 200, json: { ok: true, n: doc.log.length, res: doc.res || null, turn: stt.turn, phase: stt.phase } };
+      }
       if (g === 'domino') {
         const mySeat = code === hostId ? 0 : (code === guestId ? 1 : -1);
         if (mySeat < 0) return { status: 403, json: { error: 'not-a-player' } };
@@ -740,6 +911,10 @@ async function handle(path, body, req) {
       if (doc.g === 'ttt') {
         if (doc.res === 'X') winner = hostId;
         else if (doc.res === 'O') winner = guestId;
+      } else if (doc.g === 'tarneeb') {
+        if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
+        if (doc.res === 'W0') winner = hostId;
+        else if (doc.res === 'W1') winner = guestId;
       } else if (doc.g === 'domino') {
         if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
         if (doc.res === 'W0') winner = hostId;
