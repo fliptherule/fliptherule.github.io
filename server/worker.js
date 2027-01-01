@@ -1,0 +1,421 @@
+/* PlayBox API on Cloudflare Workers.
+   Env vars (set in the dashboard, never in the repo):
+   MANTLE_KEY, SERVER_SECRET, MKEY_HUB, MKEY_CHESS, MKEY_DOMINO, MKEY_QUIZ (optional)
+   IMPORTANT: SERVER_SECRET must be the SAME value as on Render, otherwise every
+   existing player token stops verifying. Players would be re-minted silently,
+   but keeping it identical avoids that churn. */
+
+let booted = null;
+
+function boot(env) {
+  const g = globalThis;
+  g.process = g.process || {};
+  g.process.env = env || {};
+  g.crypto = g.crypto || {};
+  if (!g.crypto.subtle) throw new Error('WebCrypto missing');
+  const mod = { handle: null };
+  (function () {
+/* PlayBox friends proxy — the only thing that holds the MantleDB key.
+   Plain Node, no dependencies. Env: MANTLE_KEY, SERVER_SECRET, PORT. */
+'use strict';
+
+
+const PORT = process.env.PORT || 10000;
+const MANTLE_KEY = process.env.MANTLE_KEY || '';
+const SERVER_SECRET = process.env.SERVER_SECRET || '';
+const NS = 'https://mantledb.sh/v2/playbox-friends/';
+const ROOM_NS = { hub: 'playbox-hub', quiz: 'playbox-quiz', chess: 'playbox-chess', domino: 'playbox-domino' };
+function roomUrl(ns) { return 'https://mantledb.sh/v2/' + (ROOM_NS[ns] || 'playbox-hub') + '/'; }
+function roomKey(ns) { return process.env['MKEY_' + String(ns).toUpperCase()] || ''; }
+async function roomReq(ns, path, method, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  const k = roomKey(ns);
+  if (k) headers['X-Mantle-Key'] = k;
+  const ctrl = new AbortController();
+  const to = setTimeout(function () { ctrl.abort(); }, 4500);
+  const opts = { method: method || 'GET', headers: headers, signal: ctrl.signal };
+  if (body) opts.body = JSON.stringify(body);
+  let r;
+  try {
+    r = await fetch(roomUrl(ns) + path + (method === 'GET' ? '?t=' + Date.now() : ''), opts);
+  } catch (e) {
+    clearTimeout(to);
+    console.error('roomReq failed', ns, path, String(e && e.message || e));
+    return { status: 504, json: { error: 'store-timeout' } };
+  }
+  clearTimeout(to);
+  if (r.status === 404) return { status: 404, json: null };
+  const txt = await r.text();
+  let j = null;
+  try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
+  return { status: r.status, json: j };
+}
+const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
+const TOKEN_TTL = 7 * 24 * 3600 * 1000;
+
+if (!MANTLE_KEY || !SERVER_SECRET) {
+  console.error('missing MANTLE_KEY or SERVER_SECRET');
+  process.exit(1);
+}
+
+/* ---------- mantle helpers (key never leaves the server) ---------- */
+async function mGet(path) {
+  const r = await fetch(NS + path + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('mantle-get-' + r.status);
+  return r.json();
+}
+async function mPut(path, obj) {
+  const r = await fetch(NS + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Mantle-Key': MANTLE_KEY },
+    body: JSON.stringify(obj)
+  });
+  if (!r.ok) throw new Error('mantle-put-' + r.status);
+  return true;
+}
+
+/* ---------- tokens: a signed session per player code ---------- */
+async function hmac(code, exp) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(SERVER_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(code + '|' + exp));
+  let bin = '';
+  const bytes = new Uint8Array(sig);
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64url(str) {
+  return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64url(str) {
+  const pad = str + '='.repeat((4 - str.length % 4) % 4);
+  return decodeURIComponent(escape(atob(pad.replace(/-/g, '+').replace(/_/g, '/'))));
+}
+async function sign(code, exp) { return await hmac(code, exp); }
+async function makeToken(code) {
+  const exp = Date.now() + TOKEN_TTL;
+  return b64url(code) + '.' + exp + '.' + (await hmac(code, exp));
+}
+async function readToken(tok) {
+  if (!tok || typeof tok !== 'string') return null;
+  const parts = tok.split('.');
+  if (parts.length !== 3) return null;
+  let code = '';
+  try { code = unb64url(parts[0]); } catch (e) { return null; }
+  const exp = Number(parts[1]);
+  if (!code || !exp || Date.now() > exp) return null;
+  const want = await hmac(code, exp);
+  if (want !== parts[2]) return null;
+  return code;
+}
+
+/* ---------- tiny rate limiter ---------- */
+const hits = new Map();
+function rate(key, limit, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter(function (t) { return now - t < windowMs; });
+  if (arr.length >= limit) { hits.set(key, arr); return false; }
+  arr.push(now);
+  hits.set(key, arr);
+  return true;
+}
+
+const clean = function (s, max) { return String(s == null ? '' : s).slice(0, max).trim(); };
+const num = function (v, lo, hi, dflt) {
+  const n = Math.floor(Number(v));
+  if (!isFinite(n)) return dflt;
+  return Math.max(lo, Math.min(hi, n));
+};
+const CODE_RE = /^[A-Z0-9_-]{4,32}$/;
+
+/* ---------- handlers ---------- */
+async function getPlayer(code) { return mGet('player-' + code); }
+async function putPlayer(p) {
+  p.updated = Date.now();
+  return mPut('player-' + p.code, p);
+}
+async function getInbox(code) {
+  const d = await mGet('inbox-' + code);
+  return (d && Array.isArray(d.items)) ? d : { to: code, items: [] };
+}
+async function putInbox(code, items) {
+  return mPut('inbox-' + code, { to: code, items: items.slice(-40), updated: Date.now() });
+}
+
+async function ensurePlayer(code, name) {
+  try {
+    let p = await getPlayer(code);
+    if (!p) {
+      p = { code: code, name: name || 'ضيف', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [], updated: Date.now(), v: 1 };
+      await putPlayer(p);
+    }
+    return p;
+  } catch (e) {
+    console.error('ensurePlayer failed', code, String(e && e.message || e));
+    return null;
+  }
+}
+
+function publicCard(p) {
+  return { code: p.code, name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
+}
+
+/* ---------- غرف: قفل داخلي لكل غرفة + رقم متسلسل من السيرفر ---------- */
+const roomLocks = new Map();
+function withRoomLock(key, fn) {
+  const prev = roomLocks.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  roomLocks.set(key, next.then(function () {}, function () {}));
+  next.then(function () { if (roomLocks.get(key) === next) roomLocks.delete(key); }, function () {});
+  return next;
+}
+
+async function appendRoom(ns, code, seat, act) {
+  return withRoomLock(ns + ':' + code, async function () {
+    const r = await roomReq(ns, 'room-' + code, 'GET');
+    if (r.status !== 200 || !r.json) return { status: 404, json: { error: 'no-room' } };
+    const doc = r.json;
+    if (!Array.isArray(doc.log)) doc.log = [];
+    const n = (Number(doc.seq) || 0) + 1;
+    doc.seq = n;
+    const entry = { n: n, s: seat, k: act.k };
+    if (act.v !== undefined) entry.v = act.v;
+    if (act.c) entry.c = act.c;
+    if (act.su !== undefined) entry.su = act.su;
+    doc.log.push(entry);
+    if (doc.log.length > 400) doc.log = doc.log.slice(-400);
+    const raw = JSON.stringify(doc);
+    if (raw.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+    const w = await roomReq(ns, 'room-' + code, 'POST', doc);
+    if (w.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+    return { status: 200, json: { ok: true, n: n } };
+  });
+}
+
+async function handle(path, body, req) {
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'x';
+
+  if (path === '/health') return { status: 200, json: { ok: true, t: Date.now() } };
+
+  if (path === '/session') {
+    const code = clean(body.code, 32).toUpperCase();
+    if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
+    if (!rate('s:' + ip, 30, 60000)) return { status: 429, json: { error: 'slow-down' } };
+    /* التوكن بيتولد من غير ما نستنى قراءة سجل اللاعب — السجل بيتقري في الخلفية */
+    const nm = clean(body.name, 14) || 'ضيف';
+    const token = await makeToken(code);
+    ensurePlayer(code, nm).catch(function () {});
+    return { status: 200, json: { token: token, me: { code: code, name: nm, lvl: 1, pts: 0, wins: 0, updated: Date.now() }, friends: [], blocked: [], lazy: true } };
+  }
+
+  const code = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
+  if (!code) return { status: 401, json: { error: 'no-session' } };
+  if (!rate('t:' + code, 90, 60000)) return { status: 429, json: { error: 'slow-down' } };
+
+  /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
+  if (path.indexOf('/room/') === 0) {
+    const ns = clean(body.ns, 10) || 'hub';
+    const code = clean(body.code, 12).toUpperCase();
+    if (!ROOM_NS[ns]) return { status: 400, json: { error: 'bad-ns' } };
+    if (!ROOM_CODE.test(code)) return { status: 400, json: { error: 'bad-code' } };
+    const which = path.slice(6);
+    if (which === 'get') {
+      const r = await roomReq(ns, 'room-' + code, 'GET');
+      return { status: r.status === 200 ? 200 : 404, json: r.json };
+    }
+    if (which === 'put' || which === 'create') {
+      const doc = body.doc;
+      if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
+      const raw = JSON.stringify(doc);
+      if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
+      const r = await roomReq(ns, 'room-' + code, 'POST', doc);
+      return { status: r.status, json: { ok: r.status === 200 } };
+    }
+    if (which === 'append') {
+      const seat = Number(body.seat);
+      const act = body.act;
+      if (!(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') return { status: 400, json: { error: 'bad-act' } };
+      return await appendRoom(ns, code, seat, act);
+    }
+    if (which === 'del') {
+      const r = await roomReq(ns, 'room-' + code, 'DELETE');
+      return { status: 200, json: { ok: true } };
+    }
+    return { status: 404, json: { error: 'not-found' } };
+  }
+
+  const me = await getPlayer(code);
+  if (!me) return { status: 401, json: { error: 'no-player' } };
+  me.friends = me.friends || [];
+  me.blocked = me.blocked || [];
+
+  if (path === '/me' && (!body.name && body.lvl == null)) {
+    return { status: 200, json: { me: publicCard(me), friends: me.friends, blocked: me.blocked } };
+  }
+
+  if (path === '/me') {
+    /* only the caller's own card, and never wallet fields */
+    if (body.name != null) me.name = clean(body.name, 14) || me.name;
+    if (body.lvl != null) me.lvl = num(body.lvl, 1, 9999, me.lvl);
+    if (body.pts != null) me.pts = num(body.pts, 0, 1e9, me.pts);
+    if (body.wins != null) me.wins = num(body.wins, 0, 1e6, me.wins);
+    await putPlayer(me);
+    return { status: 200, json: { me: publicCard(me) } };
+  }
+
+  if (path === '/friends') {
+    const out = [];
+    for (const f of me.friends.slice(0, 50)) {
+      const p = await getPlayer(f);
+      if (p) out.push(publicCard(p));
+    }
+    return { status: 200, json: { friends: out } };
+  }
+
+  if (path === '/inbox') {
+    const box = await getInbox(code);
+    return { status: 200, json: { items: box.items } };
+  }
+
+  if (path === '/friend/request') {
+    if (!rate('req:' + code, 20, 3600000)) return { status: 429, json: { error: 'too-many-requests' } };
+    const to = clean(body.to, 32).toUpperCase();
+    const idem = clean(body.idem, 64);
+    if (!CODE_RE.test(to)) return { status: 400, json: { error: 'bad-code' } };
+    if (to === code) return { status: 400, json: { error: 'self' } };
+    if (me.friends.indexOf(to) >= 0) return { status: 409, json: { error: 'already-friends' } };
+    if (me.blocked.indexOf(to) >= 0) return { status: 409, json: { error: 'blocked' } };
+    const target = await getPlayer(to);
+    if (!target) return { status: 404, json: { error: 'no-player' } };
+    if ((target.blocked || []).indexOf(code) >= 0) return { status: 403, json: { error: 'refused' } };
+    const box = await getInbox(to);
+    const dup = box.items.some(function (it) { return it.id === idem && it.from && it.from.code === code; });
+    if (!dup) {
+      box.items.push({ id: idem || (code + '-' + Date.now()), k: 'req', from: publicCard(me), at: Date.now() });
+      await putInbox(to, box.items);
+    }
+    return { status: 200, json: { ok: true, duplicate: dup, name: target.name } };
+  }
+
+  if (path === '/friend/accept' || path === '/friend/reject') {
+    const from = clean(body.from, 32).toUpperCase();
+    if (!CODE_RE.test(from)) return { status: 400, json: { error: 'bad-code' } };
+    const box = await getInbox(code);
+    const item = box.items.filter(function (it) { return it.k === 'req' && it.from && it.from.code === from; })[0];
+    if (!item) return { status: 404, json: { error: 'no-request' } };
+
+    if (path === '/friend/reject') {
+      box.items = box.items.filter(function (it) { return it !== item; });
+      await putInbox(code, box.items);
+      return { status: 200, json: { ok: true, rejected: true } };
+    }
+
+    /* القبول لازم يكون ذرّي: نكتب عند الطرف التاني الأول، ولو كتابتنا فشلت نرجّع اللي كتبناه */
+    const other = await getPlayer(from);
+    if (!other) return { status: 404, json: { error: 'no-player' } };
+    other.friends = other.friends || [];
+    const otherHad = other.friends.indexOf(code) >= 0;
+    let wroteOther = false;
+    try {
+      if (!otherHad) { other.friends.push(code); await putPlayer(other); wroteOther = true; }
+    } catch (e) {
+      return { status: 502, json: { error: 'partial-write', side: 'other', retry: true } };
+    }
+    try {
+      if (process.env.FAIL_SECOND_WRITE === '1') throw new Error('injected-second-write-failure');
+      if (me.friends.indexOf(from) < 0) { me.friends.push(from); await putPlayer(me); }
+    } catch (e) {
+      if (wroteOther) {
+        try { other.friends = other.friends.filter(function (c) { return c !== code; }); await putPlayer(other); }
+        catch (e2) { /* rollback failed: the retry below will finish the job */ }
+      }
+      return { status: 502, json: { error: 'partial-write', side: 'me', retry: true } };
+    }
+    /* الاتنين اتكتبوا — نشيل الطلب من الصندوق ونبعت إشعار القبول */
+    box.items = box.items.filter(function (it) { return it !== item; });
+    await putInbox(code, box.items);
+    try {
+      const ob = await getInbox(from);
+      const already = ob.items.some(function (it) { return it.k === 'acc' && it.from && it.from.code === code; });
+      if (!already) {
+        ob.items.push({ id: 'acc-' + code + '-' + Date.now(), k: 'acc', from: publicCard(me), at: Date.now() });
+        await putInbox(from, ob.items);
+      }
+    } catch (e) { /* الإشعار مش حرج: الصداقة اتكتبت عند الطرفين */ }
+    return { status: 200, json: { ok: true, accepted: true } };
+  }
+
+  if (path === '/friend/invite') {
+    const to = clean(body.to, 32).toUpperCase();
+    const room = clean(body.room, 16).toUpperCase();
+    const g = clean(body.g, 16) || 'quiz';
+    if (!CODE_RE.test(to) || !room) return { status: 400, json: { error: 'bad-input' } };
+    if (me.friends.indexOf(to) < 0) return { status: 403, json: { error: 'not-a-friend' } };
+    const box = await getInbox(to);
+    box.items.push({ id: 'inv-' + code + '-' + room, k: 'inv', from: publicCard(me), at: Date.now(), room: room, g: g });
+    await putInbox(to, box.items);
+    return { status: 200, json: { ok: true } };
+  }
+
+  if (path === '/friend/remove') {
+    const who = clean(body.code, 32).toUpperCase();
+    me.friends = me.friends.filter(function (c) { return c !== who; });
+    await putPlayer(me);
+    return { status: 200, json: { ok: true } };
+  }
+
+  if (path === '/friend/block') {
+    const who = clean(body.code, 32).toUpperCase();
+    if (!CODE_RE.test(who)) return { status: 400, json: { error: 'bad-code' } };
+    if (me.blocked.indexOf(who) < 0) me.blocked.push(who);
+    me.friends = me.friends.filter(function (c) { return c !== who; });
+    await putPlayer(me);
+    return { status: 200, json: { ok: true } };
+  }
+
+  if (path === '/friend/unblock') {
+    const who = clean(body.code, 32).toUpperCase();
+    me.blocked = me.blocked.filter(function (c) { return c !== who; });
+    await putPlayer(me);
+    return { status: 200, json: { ok: true } };
+  }
+
+  return { status: 404, json: { error: 'not-found' } };
+}
+
+    mod.handle = handle;
+  })();
+  return mod;
+}
+
+export default {
+  async fetch(request, env) {
+    if (!booted) {
+      const g = globalThis;
+      g.process = g.process || {};
+      g.process.env = env || {};
+      booted = boot(env);
+    }
+    const url = new URL(request.url);
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    let body = {};
+    try { body = request.method === 'GET' ? {} : await request.json(); } catch (e) { body = {}; }
+    const path = (url.pathname || '/').replace(/\/+$/, '') || '/';
+    const ip = (request.headers.get('cf-connecting-ip') || 'x');
+    const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip } };
+    const t0 = Date.now();
+    try {
+      const out = await booted.handle(path, body, reqLike);
+      console.log(path + ' ' + out.status + ' ' + (Date.now() - t0) + 'ms');
+      return new Response(JSON.stringify(out.json), { status: out.status, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
+    } catch (e) {
+      console.log(path + ' 502 ' + String(e.message || e));
+      return new Response(JSON.stringify({ error: 'upstream' }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+    }
+  }
+};
