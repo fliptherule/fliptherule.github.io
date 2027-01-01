@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.123011';
-  var BUILT_AT = '2027-01-01 12:30';
+  var BUILD = 'v2027.01.01.123820';
+  var BUILT_AT = '2027-01-01 12:38';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -700,12 +700,15 @@
         paintApiNote();
         return res;
       }
-      /* رفض فوري في أول محاولة = النت مقطوع، مش سيرفر نايم */
-      if (res.status === 0 && tries === 0 && (Date.now() - t0) < 1500) {
-        apiBusyMsg = '';
-        paintApiNote();
-        netFail();
-        return res;
+      /* رفض فوري: بنستحمل محاولتين (السيرفر النايم بيفصل الاتصال)، وبعد التالتة نتأكد إن النت هو اللي مقطوع */
+      if (res.status === 0) {
+        var quick = (Date.now() - t0) < 1200;
+        if (quick && tries < 2) {
+          apiBusyMsg = 'جاري تشغيل الخدمة…';
+          paintApiNote();
+          return new Promise(function (r) { setTimeout(r, 800); }).then(function () { return apiCall(path, body, tries + 1, deadline); });
+        }
+        if (quick) { apiBusyMsg = ''; paintApiNote(); netFail(); return res; }
       }
       if (Date.now() < deadline - 2000) {
         apiBusyMsg = 'جاري تشغيل الخدمة…';
@@ -717,6 +720,14 @@
       netFail();
       return res;
     });
+  }
+  /* رسالة الجلسة المنتهية */
+  function sessionFail() {
+    var el = document.getElementById('apiNote');
+    if (el) { el.hidden = false; el.textContent = 'جلستك انتهت — حدّث الصفحة وجرّب تاني'; }
+    toast('جلستك انتهت — حدّث الصفحة');
+    clearTimeout(sessionFail._t);
+    sessionFail._t = setTimeout(function () { var e2 = document.getElementById('apiNote'); if (e2 && !apiBusyMsg) e2.hidden = true; }, 7000);
   }
   /* رسالة فشل الشبكة: تظهر فوراً وتختفي لوحدها بعد ٧ ثواني */
   function netFail() {
@@ -746,7 +757,21 @@
     return ensureSession().then(function (ok) {
       if (!ok) return { status: 0, json: {} };
       return apiCall(path, body).then(function (res) {
-        if (res.status === 401) { state.token = ''; save(); return ensureSession().then(function (ok2) { return ok2 ? apiCall(path, body) : res; }); }
+        if (res.status === 401) {
+          state.token = ''; save();
+          return ensureSession().then(function (ok2) {
+            if (!ok2) { sessionFail(); return res; }
+            return apiCall(path, body).then(function (res2) {
+              if (res2.status === 401) sessionFail();
+              return res2;
+            });
+          });
+        }
+        if (res.status === 429) {
+          apiBusyMsg = '';
+          paintApiNote();
+          toast('الخدمة مشغولة دلوقتي — استنى شوية وجرّب تاني');
+        }
         return res;
       });
     });
