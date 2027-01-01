@@ -392,7 +392,9 @@ PlayBox.register({
 
     function applyAction(a) {
       var local = ((a.s || 0) - net.mySeat + 4) % 4;
-      if (a.k === 'bid') doBid(local, a.v);
+      /* السيرفر بيخزّن اختيار المزاد في b — والعميل القديم كان بيقرا v بس،
+         فكل مزاد مسجل كان بيتجاهل والجولة تقف */
+      if (a.k === 'bid') doBid(local, a.v || a.b);
       else if (a.k === 'play') playCard(local, a.c);
     }
 
