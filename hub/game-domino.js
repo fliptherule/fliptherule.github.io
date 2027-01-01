@@ -404,6 +404,12 @@ PlayBox.register({
           stat('الغرفة اتقفلت أو انتهت'); online = false; return;
         }
         room.doc = doc;
+        /* المقعد بيتأكد من السيرفر مع كل تحديث */
+        if (doc.you && typeof doc.you.seat === 'number' && doc.you.seat !== mySeat) {
+          mySeat = doc.you.seat; seat = mySeat;
+          showOnline();
+          paint(); afterMove();
+        }
         if (doc.guest && doc.guest.name && mySeat === 0) stat('صاحبك ' + doc.guest.name + ' دخل الغرفة');
         var mv = doc.moves || [];
         if (mv.length > appliedN) {
@@ -431,7 +437,11 @@ PlayBox.register({
       var R = roomApi(); if (!R) return;
       online = true; mode = 'online'; appliedN = 0;
       var isHost = L.doc.host && L.doc.host.id === R.me.id;
-      mySeat = isHost ? 0 : 1; seat = mySeat;
+      /* المقعد من السيرفر — العميل ما يخمّنش */
+      var srvSeat = (L.doc.you && typeof L.doc.you.seat === 'number') ? L.doc.you.seat : -1;
+      mySeat = srvSeat >= 0 ? srvSeat : (isHost ? 0 : 1);
+      if (srvSeat === 0) isHost = true;
+      seat = mySeat;
       room = { code: L.code, ns: 'domino', doc: L.doc };
       if (!isHost && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
