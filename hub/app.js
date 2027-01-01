@@ -860,8 +860,16 @@
       return false;
     });
   }
-  function postMatch(mid, gid, win) {
-    var item = { mid: mid, g: gid, win: !!win };
+  var curTicket = null;
+  function ensureTicket(gid) {
+    if (curTicket && curTicket.g === gid && Date.now() - curTicket.at < 10 * 60000) return Promise.resolve(curTicket.tid);
+    return withSession('/match/ticket', { g: gid }).then(function (res) {
+      if (res && res.json && res.json.tid) { curTicket = { g: gid, tid: res.json.tid, at: Date.now() }; return res.json.tid; }
+      return null;
+    });
+  }
+  function postMatch(mid, gid, win, tid) {
+    var item = { mid: mid, g: gid, win: !!win, tid: tid || '' };
     sendMatch(item).then(function (ok) {
       if (!ok) { var q = matchQueue(); q.push(item); matchQueueSave(q); }
     });
@@ -1681,6 +1689,8 @@
     }
     if (!(activeCh && activeCh.g === id && window.PB_CHALLENGE)) window.PB_CHALLENGE = null;
     currentGame = g;
+    curTicket = null;
+    ensureTicket(id);
     currentObj = BY_ID[id] || null;
     if (g.__counted) g.__counted = false;
     pTitle.textContent = g.title;
@@ -1748,7 +1758,9 @@
     state.xp += xp;
     save();
     var mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + g.id.slice(0, 4);
-    postMatch(mid, g.id, didWin);
+    ensureTicket(g.id).then(function (tid) {
+      if (tid) postMatch(mid, g.id, didWin, tid);
+    });
     publishCard();
     paintHeader();
     pBest.textContent = 'أفضل: ' + fmt(bestOf(g.id), g);
@@ -1930,6 +1942,18 @@
     append: function (code, seat, act, ns) {
       return withSession('/room/append', { ns: ns || 'hub', code: code, seat: seat, act: act });
     },
+    move: function (code, g, i, ns) {
+      return withSession('/room/move', { ns: ns || 'hub', code: code, g: g, i: i }).then(function (res) {
+        return (res && res.json) || {};
+      });
+    },
+    matchRoom: function (code, g, ns) {
+      return withSession('/match/room', { ns: ns || 'hub', room: code, g: g }).then(function (res) {
+        if (res && res.json && res.json.me) applyServerCard(res.json.me);
+        return (res && res.json) || {};
+      });
+    },
+    ticket: function (g) { return ensureTicket(g); },
     code: roomCode, link: challengeLink, share: shareLink,
     invite: function () { return roomCode() + roomCode(); },
     ns: roomNs, sweep: sweepRooms, remember: rememberRoom, last: lastRoom,
