@@ -517,10 +517,15 @@ async function handle(path, body, req) {
         const k = nm.toLowerCase();
         if (!best.has(k) || best.get(k) < v) best.set(k, v);
       }
-      /* القديم: للعرض بس، من غير ربط بحساب */
+      /* القديم: قسم مستقل للعرض بس، من غير ربط بحساب */
+      const legacy = [];
       try {
-        const leg = await q('SELECT n, s FROM legacy_board', []);
-        for (let i = 0; i < leg.length; i++) add(leg[i].n, leg[i].s);
+        const leg = await q('SELECT n, s FROM legacy_board ORDER BY s DESC LIMIT 100', []);
+        for (let i = 0; i < leg.length; i++) {
+          const nm = String(leg[i].n || '').trim().slice(0, 20);
+          if (!nm) continue;
+          legacy.push({ n: nm, s: Number(leg[i].s) || 0 });
+        }
       } catch (e) { console.error('legacy board read failed', String((e && e.message) || e)); }
       /* الجديد: من سجلات اللاعبين، من غير حسابات الاختبار */
       const rows = await q('SELECT data FROM players ORDER BY updated DESC LIMIT 3000', []);
@@ -537,7 +542,7 @@ async function handle(path, body, req) {
       const out = [];
       best.forEach(function (v, k) { out.push({ n: k, s: v }); });
       out.sort(function (a, b) { return b.s - a.s; });
-      return { status: 200, json: { rows: out.slice(0, 50) } };
+      return { status: 200, json: { rows: out.slice(0, 50), legacy: legacy } };
     } catch (e) {
       console.error('board failed', String((e && e.message) || e));
       return { status: 503, json: { error: 'store-down' } };
