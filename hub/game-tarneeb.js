@@ -389,7 +389,7 @@ PlayBox.register({
     }
 
     function step() {
-      if (over || busy) return;
+      if (over || busy || net.rebuilding) return;
       if (S.phase === 'bid') {
         var bk = seatKind(S.bidder);
         if (bk !== 'ai') return;               // أنا أو لاعب تاني: استنى
@@ -766,6 +766,7 @@ PlayBox.register({
         for (var i = 0; i < log.length; i++) {
           var a = log[i];
           net.applied = a.n || net.applied;
+          busy = false;
           try { applyAction(a); } catch (e) { console.warn('PB tarneeb rebuild skip', a.k, a.n, e && e.message); }
         }
       } catch (e) { console.warn('PB tarneeb rebuild failed', e && e.message); }
