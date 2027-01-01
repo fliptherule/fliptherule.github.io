@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.225000';
+const BUILD = '2027.01.01.233000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -376,6 +376,51 @@ async function roomCodes(doc) {
     }
   }
   return doc;
+}
+
+/* ---------- إطلاق محدود: أكواد دعوة + رصد + قفل تلقائي ---------- */
+async function ensureBetaSchema() {
+  try { await q("CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, created INTEGER, used_at INTEGER, used_by TEXT)"); } catch (e) {}
+  try { await q("CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY, v TEXT)"); } catch (e) {}
+  try { await q("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, code TEXT, detail TEXT)"); } catch (e) {}
+}
+async function regOpen() {
+  try {
+    await ensureBetaSchema();
+    const r = await q("SELECT v FROM flags WHERE k='reg_open'");
+    return !(r && r.length) ? true : String(r[0].v) === '1';
+  } catch (e) { return true; }
+}
+async function setFlag(k, v) {
+  try { await ensureBetaSchema(); await q('INSERT INTO flags(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', [k, String(v)]); } catch (e) {}
+}
+async function logEvent(kind, code, detail) {
+  try { await ensureBetaSchema(); await q('INSERT INTO events(ts,kind,code,detail) VALUES(?,?,?,?)', [Date.now(), String(kind).slice(0, 24), String(code || '').slice(0, 40), String(detail || '').slice(0, 400)]); } catch (e) {}
+}
+async function closeRegistration(why, code) {
+  await setFlag('reg_open', '0');
+  await setFlag('reg_closed_reason', why);
+  await logEvent('auto-close', code || '', why);
+}
+async function invitesLeft() {
+  try { await ensureBetaSchema(); const r = await q('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL'); return r && r.length ? Number(r[0].n) || 0 : 0; } catch (e) { return -1; }
+}
+async function inviteTake(inv, account) {
+  const ic = clean(inv, 24).toUpperCase();
+  if (!ic) return false;
+  try {
+    await ensureBetaSchema();
+    /* استهلاك ذري: جملة واحدة — لو اتنين جرّبوا نفس الكود في نفس اللحظة واحد بس هيلاقي صف يتحدّث */
+    const r = await q('UPDATE invites SET used_at=?, used_by=? WHERE code=? AND used_at IS NULL RETURNING code',
+      [Date.now(), String(account || '').slice(0, 40), ic]);
+    return !!(r && r.length);
+  } catch (e) { return false; }
+}
+async function dupCount(code, roomKey) {
+  try {
+    const r = await q("SELECT COUNT(*) AS n FROM events WHERE kind='dup-reward' AND code=? AND detail=? AND ts>?", [code, roomKey, Date.now() - 3600000]);
+    return r && r.length ? Number(r[0].n) || 0 : 0;
+  } catch (e) { return 0; }
 }
 
 async function ensurePlayer(code, name) {
@@ -842,6 +887,18 @@ async function handle(path, body, req) {
     if (!(await rateDb('s:' + ip, 60, 60000))) return { status: 429, json: { error: 'slow-down' } };
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
+    /* إطلاق محدود: مفيش حساب جديد من غير كود دعوة، والقفل بيتقفل تلقائيًا لو ظهر خلل */
+    const existingP = await getPlayer(code);
+    if (!existingP) {
+      if (!(await regOpen())) return { status: 403, json: { error: 'registration-closed' } };
+      const inv = clean(body.invite, 24);
+      if (!inv) return { status: 403, json: { error: 'invite-required' } };
+      if (!(await inviteTake(inv, code))) {
+        await logEvent('bad-invite', code, 'attempt');
+        return { status: 403, json: { error: 'bad-invite' } };
+      }
+      await logEvent('signup', code, 'invite-ok');
+    }
     const p = await ensurePlayer(code, nm);
     const devRaw = clean(body.dev, 80);
     const devHash = devRaw ? await sha256hex(devRaw) : '';
@@ -945,7 +1002,11 @@ async function handle(path, body, req) {
     return { status: 200, json: { ok: true, token: await makeToken(rc0, rp.tv), me: selfCard(rp) } };
   }
 
-  const tok = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
+  const tok0 = (req.headers.authorization || '').replace(/^Bearer /, '');
+  if (path === '/room/move' || path === '/match/room' || path === '/match/finish' || path === '/match/ticket') {
+    if (!(await regOpen())) return { status: 503, json: { error: 'maintenance' } };
+  }
+  const tok = await readToken(tok0);
   if (!tok) return { status: 401, json: { error: 'no-session' } };
   const code = tok.code;
   if (!(await rateDb('t:' + code, 90, 60000))) return { status: 429, json: { error: 'slow-down' } };
@@ -1383,6 +1444,23 @@ async function handle(path, body, req) {
   }
 
   /* ---------------- نتيجة موثقة: السيرفر يستنتجها من حالة الغرفة ---------------- */
+  if (path === '/mon/report') {
+    const kind = clean(body.kind, 24);
+    if (!kind) return { status: 400, json: { error: 'bad-kind' } };
+    if (!(await rateDb('mon:' + code, 30, 60000))) return { status: 429, json: { error: 'slow-down' } };
+    const detail = clean(body.detail, 300);
+    await logEvent(kind, code, detail);
+    if (kind === 'security' || kind === 'result-mismatch' || kind === 'dup-reward') {
+      await closeRegistration(kind, code);
+      return { status: 200, json: { ok: true, closed: true } };
+    }
+    return { status: 200, json: { ok: true } };
+  }
+
+  if (path === '/beta/status') {
+    return { status: 200, json: { regOpen: await regOpen(), invitesLeft: await invitesLeft() } };
+  }
+
   if (path === '/match/room') {
     const ns = clean(body.ns, 10) || 'hub';
     const rc = clean(body.room, 12).toUpperCase();
@@ -1448,7 +1526,12 @@ async function handle(path, body, req) {
       await ensureMatchSchema();
       const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
         [code, 'r:' + ns + ':' + rc, Date.now(), iWin ? 30 : (draw ? 10 : 5), iWin ? 15 : (draw ? 5 : 5), iWin ? 40 : (draw ? 15 : 10)]);
-      if (!ins.length) return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
+      if (!ins.length) {
+        const rk = ns + ':' + rc;
+        await logEvent('dup-reward', code, rk);
+        if ((await dupCount(code, rk)) >= 5) await closeRegistration('duplicate-reward', code);
+        return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
+      }
       const fresh = (await getPlayer(code)) || me;
       const add = iWin ? { pts: 30, coins: 15, xp: 40 } : (draw ? { pts: 10, coins: 5, xp: 15 } : { pts: 5, coins: 5, xp: 10 });
       fresh.pts = (Number(fresh.pts) || 0) + add.pts;
@@ -1727,14 +1810,22 @@ export default {
     const ip = (request.headers.get('cf-connecting-ip') || 'x');
     const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip } };
     const t0 = Date.now();
+    /* معرّف عملية لكل نداء: بيتسجل مع أي خطأ ويرجع للعميل — بيه يوصف المشكلة من غير تفاصيل */
+    const op = 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
     try {
       const out = await booted.handle(path, body, reqLike);
       console.log(path + ' ' + out.status + ' ' + (Date.now() - t0) + 'ms');
-      return new Response(JSON.stringify(out.json), { status: out.status, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
+      let payload = out.json;
+      if (out.status >= 500) {
+        await logEvent('server-error', '', op + ' ' + path + ' ' + out.status);
+        try { payload = Object.assign({}, out.json || {}, { op: op }); } catch (e) { payload = out.json; }
+      }
+      return new Response(JSON.stringify(payload), { status: out.status, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
     } catch (e) {
-      const det = String(e && (e.stack || e.message) || e).slice(0, 500);
+      const det = String(e && (e.stack || e.message) || e).slice(0, 300);
       console.log(path + ' 502 ' + det);
-      return new Response(JSON.stringify({ error: 'حصل خطأ، جرب تاني' }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, cors) });
+      await logEvent('server-error', '', op + ' ' + path + ' ' + det);
+      return new Response(JSON.stringify({ error: 'حصل خطأ، جرب تاني', op: op }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, cors) });
     }
   }
 };
