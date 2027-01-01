@@ -147,21 +147,24 @@ function unb64url(str) {
   return decodeURIComponent(escape(atob(pad.replace(/-/g, '+').replace(/_/g, '/'))));
 }
 async function sign(code, exp) { return await hmac(code, exp); }
-async function makeToken(code) {
+/* التوكن فيه رقم إصدار (ep) — لما الإصدار يتغيّر كل توكنات اللاعب القديمة بتبطل فورًا */
+async function makeToken(code, ep) {
   const exp = Date.now() + TOKEN_TTL;
-  return b64url(code) + '.' + exp + '.' + (await hmac(code, exp));
+  const e = Number(ep) || 0;
+  return b64url(code) + '.' + e + '.' + exp + '.' + (await hmac(code + ':' + e, exp));
 }
 async function readToken(tok) {
   if (!tok || typeof tok !== 'string') return null;
   const parts = tok.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 4) return null;
   let code = '';
   try { code = unb64url(parts[0]); } catch (e) { return null; }
-  const exp = Number(parts[1]);
+  const ep = Number(parts[1]) || 0;
+  const exp = Number(parts[2]);
   if (!code || !exp || Date.now() > exp) return null;
-  const want = await hmac(code, exp);
-  if (want !== parts[2]) return null;
-  return code;
+  const want = await hmac(code + ':' + ep, exp);
+  if (want !== parts[3]) return null;
+  return { code: code, ep: ep };
 }
 
 /* ---------- rate limit حقيقي في D1 (العداد في الذاكرة مش مشترك بين الـisolates) ---------- */
@@ -315,7 +318,7 @@ async function handle(path, body, req) {
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
-    const token = await makeToken(code);
+    const token = await makeToken(code, p ? (Number(p.tv) || 0) : 0);
     /* التوكن بيتصدر دايمًا — لو التخزين واقع، اللعب الفردي يفضل شغال
        وخدمة الأصدقاء هي اللي تعلن إنها مش شغالة بدل ما التطبيق كله يقف */
     return {
@@ -331,8 +334,9 @@ async function handle(path, body, req) {
     };
   }
 
-  const code = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
-  if (!code) return { status: 401, json: { error: 'no-session' } };
+  const tok = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
+  if (!tok) return { status: 401, json: { error: 'no-session' } };
+  const code = tok.code;
   if (!(await rateDb('t:' + code, 90, 60000))) return { status: 429, json: { error: 'slow-down' } };
 
   /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
@@ -436,6 +440,17 @@ async function handle(path, body, req) {
   if (!me) return { status: 503, json: { error: 'store-down' } };
   me.friends = me.friends || [];
   me.blocked = me.blocked || [];
+
+  /* توكن قديم بعد إلغاء الجلسات = مرفوض فورًا */
+  if ((Number(me.tv) || 0) !== tok.ep) return { status: 401, json: { error: 'revoked' } };
+
+  /* إنهاء كل الجلسات + تدوير التوكن: الإصدار بيزيد فكل التوكنات القديمة تبطل،
+     وصاحب الطلب بياخد توكن جديد على طول عشان اللعبة ما تقفش */
+  if (path === '/session/revoke') {
+    me.tv = (Number(me.tv) || 0) + 1;
+    await putPlayer(me);
+    return { status: 200, json: { ok: true, token: await makeToken(code, me.tv), tv: me.tv } };
+  }
 
   if (path === '/me' && (!body.name && body.lvl == null)) {
     return { status: 200, json: { me: selfCard(me), friends: me.friends, blocked: me.blocked } };
