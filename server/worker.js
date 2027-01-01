@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.190500';
+const BUILD = '2027.01.01.193000';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -178,6 +178,15 @@ function ensureMatchSchema() {
   return matchSchema;
 }
 
+let devSchema = null;
+function ensureDevSchema() {
+  if (!devSchema) {
+    devSchema = q('CREATE TABLE IF NOT EXISTS devices (code TEXT NOT NULL, dev TEXT NOT NULL, created INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (code, dev))', [])
+      .catch(function (e) { devSchema = null; throw e; });
+  }
+  return devSchema;
+}
+
 let ticketSchema = null;
 function ensureTicketSchema() {
   if (!ticketSchema) {
@@ -258,12 +267,65 @@ async function putInbox(code, items) {
   return mPut('inbox-' + code, { to: code, items: items.slice(-40), updated: Date.now() });
 }
 
+
+/* ---------- الهوية العامة + PIN ---------- */
+function randB64(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  let s2 = '';
+  for (let i = 0; i < n; i++) s2 += String.fromCharCode(a[i]);
+  return btoa(s2);
+}
+function randCode(n) {
+  const AB = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  let s2 = '';
+  for (let i = 0; i < n; i++) s2 += AB[a[i] % AB.length];
+  return s2;
+}
+async function sha256hex(txt) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(txt)));
+  const u = new Uint8Array(b);
+  let out = '';
+  for (let i = 0; i < u.length; i++) out += ('0' + u[i].toString(16)).slice(-2);
+  return out;
+}
+async function hashPin(pin, saltB64, iter) {
+  const salt = Uint8Array.from(atob(saltB64), function (c) { return c.charCodeAt(0); });
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, key, 256);
+  const u = new Uint8Array(bits);
+  let out = '';
+  for (let i = 0; i < u.length; i++) out += String.fromCharCode(u[i]);
+  return btoa(out);
+}
+function constEq(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+async function resolveCode(v) {
+  const up = clean(v, 32).toUpperCase();
+  if (!up) return '';
+  try {
+    const rows = await q("SELECT code FROM players WHERE json_extract(data,'$.handle')=?", [up]);
+    if (rows.length) return rows[0].code;
+  } catch (e) {}
+  return CODE_RE.test(up) ? up : '';
+}
+
 async function ensurePlayer(code, name) {
   try {
     let p = await getPlayer(code);
     if (!p) {
       p = { code: code, name: name || 'ضيف', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [], updated: Date.now(), v: 1 };
+      p.handle = 'P' + randCode(7);
       await putPlayer(p);
+    } else if (!p.handle) {
+      p.handle = 'P' + randCode(7);
+      try { await putPlayer(p); } catch (e) {}
     }
     return p;
   } catch (e) {
@@ -273,13 +335,17 @@ async function ensurePlayer(code, name) {
 }
 
 function publicCard(p) {
-  return { code: p.code, name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
+  /* اللي بيتعرض للاعبين التانيين: المعرّف العام بس — مفيش كود دخول */
+  return { code: p.handle || '', name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
 }
 /* كارت صاحب الحساب بس: فيه المحفظة والـXP — ما بيتعرضش لحد تاني */
 function selfCard(p) {
   const c = publicCard(p);
+  c.code = p.code;
+  c.handle = p.handle || '';
   c.xp = Number(p.xp) || 0;
   c.coins = Number(p.coins) || 0;
+  c.pin = !!p.pin;
   return c;
 }
 
@@ -703,6 +769,24 @@ async function handle(path, body, req) {
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
+    const devRaw = clean(body.dev, 80);
+    const devHash = devRaw ? await sha256hex(devRaw) : '';
+    if (p && p.pin) {
+      let known = [];
+      if (devHash) {
+        try { await ensureDevSchema(); known = await q('SELECT dev FROM devices WHERE code=? AND dev=?', [code, devHash]); } catch (e) { known = []; }
+      }
+      if (!known.length) {
+        /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN */
+        return { status: 200, json: { needPin: true } };
+      }
+    }
+    if (devHash) {
+      try {
+        await ensureDevSchema();
+        await q('INSERT INTO devices(code,dev,created,last) VALUES(?,?,?,?) ON CONFLICT(code,dev) DO UPDATE SET last=excluded.last', [code, devHash, Date.now(), Date.now()]);
+      } catch (e) { console.error('device save failed', String((e && e.message) || e)); }
+    }
     const token = await makeToken(code, p ? (Number(p.tv) || 0) : 0);
     /* التوكن بيتصدر دايمًا — لو التخزين واقع، اللعب الفردي يفضل شغال
        وخدمة الأصدقاء هي اللي تعلن إنها مش شغالة بدل ما التطبيق كله يقف */
@@ -717,6 +801,55 @@ async function handle(path, body, req) {
         lazy: false
       }
     };
+  }
+
+  if (path === '/session/pin') {
+    const pc = clean(body.code, 32).toUpperCase();
+    const pin = String(body.pin || '');
+    if (!CODE_RE.test(pc) || !pin) return { status: 400, json: { error: 'bad-input' } };
+    if (!(await rateDb('pin:' + pc, 5, 60000))) return { status: 429, json: { error: 'slow-down' } };
+    const pp = await getPlayer(pc);
+    if (!pp || !pp.pin) return { status: 403, json: { error: 'bad-pin' } };
+    const h = await hashPin(pin, pp.pin.salt, pp.pin.iter);
+    if (!constEq(h, pp.pin.hash)) {
+      await new Promise(function (r) { setTimeout(r, 400); });
+      return { status: 403, json: { error: 'bad-pin' } };
+    }
+    const dv = clean(body.dev, 80);
+    const dHash = dv ? await sha256hex(dv) : '';
+    if (dHash) {
+      try {
+        await ensureDevSchema();
+        await q('INSERT INTO devices(code,dev,created,last) VALUES(?,?,?,?) ON CONFLICT(code,dev) DO UPDATE SET last=excluded.last', [pc, dHash, Date.now(), Date.now()]);
+      } catch (e) {}
+    }
+    return { status: 200, json: { token: await makeToken(pc, Number(pp.tv) || 0), me: selfCard(pp), friends: pp.friends || [], blocked: pp.blocked || [] } };
+  }
+
+  if (path === '/session/recover') {
+    const rc0 = clean(body.code, 32).toUpperCase();
+    const rec = clean(body.rec, 20).toUpperCase();
+    const pin = String(body.pin || '');
+    if (!CODE_RE.test(rc0) || !rec || !/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-input' } };
+    if (!(await rateDb('rec:' + rc0, 5, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    const rp = await getPlayer(rc0);
+    if (!rp || !rp.rec) return { status: 403, json: { error: 'bad-recovery' } };
+    const rh = await hashPin(rec, rp.rec.salt, rp.rec.iter);
+    if (!constEq(rh, rp.rec.hash)) {
+      await new Promise(function (r) { setTimeout(r, 400); });
+      return { status: 403, json: { error: 'bad-recovery' } };
+    }
+    const salt = randB64(16);
+    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 120000), iter: 120000 };
+    rp.rec = null;
+    rp.tv = (Number(rp.tv) || 0) + 1;
+    await putPlayer(rp);
+    try { await ensureDevSchema(); await q('DELETE FROM devices WHERE code=?', [rc0]); } catch (e) {}
+    const dv2 = clean(body.dev, 80);
+    if (dv2) {
+      try { await q('INSERT INTO devices(code,dev,created,last) VALUES(?,?,?,?)', [rc0, await sha256hex(dv2), Date.now(), Date.now()]); } catch (e) {}
+    }
+    return { status: 200, json: { ok: true, token: await makeToken(rc0, rp.tv), me: selfCard(rp) } };
   }
 
   const tok = await readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
@@ -1005,9 +1138,29 @@ async function handle(path, body, req) {
 
   /* إنهاء كل الجلسات + تدوير التوكن: الإصدار بيزيد فكل التوكنات القديمة تبطل،
      وصاحب الطلب بياخد توكن جديد على طول عشان اللعبة ما تقفش */
+  if (path === '/pin/set') {
+    const pin = String(body.pin || '');
+    if (!/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-pin-format' } };
+    const salt = randB64(16);
+    me.pin = { salt: salt, hash: await hashPin(pin, salt, 120000), iter: 120000 };
+    const rec = randCode(12);
+    const rsalt = randB64(16);
+    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 120000), iter: 120000 };
+    await putPlayer(me);
+    const dvS = clean(body.dev, 80);
+    if (dvS) {
+      try {
+        await ensureDevSchema();
+        await q('INSERT INTO devices(code,dev,created,last) VALUES(?,?,?,?) ON CONFLICT(code,dev) DO UPDATE SET last=excluded.last', [code, await sha256hex(dvS), Date.now(), Date.now()]);
+      } catch (e) {}
+    }
+    return { status: 200, json: { ok: true, recovery: rec, me: selfCard(me) } };
+  }
+
   if (path === '/session/revoke') {
     me.tv = (Number(me.tv) || 0) + 1;
     await putPlayer(me);
+    try { await ensureDevSchema(); await q('DELETE FROM devices WHERE code=?', [code]); } catch (e) {}
     return { status: 200, json: { ok: true, token: await makeToken(code, me.tv), tv: me.tv } };
   }
 
@@ -1221,7 +1374,7 @@ async function handle(path, body, req) {
 
   if (path === '/friend/request') {
     if (!(await rateDb('rq:' + code, 20, 3600000))) return { status: 429, json: { error: 'too-many-requests' } };
-    const to = clean(body.to, 32).toUpperCase();
+    const to = await resolveCode(body.to);
     const idem = clean(body.idem, 64);
     if (!CODE_RE.test(to)) return { status: 400, json: { error: 'bad-code' } };
     if (to === code) return { status: 400, json: { error: 'self' } };
@@ -1240,6 +1393,7 @@ async function handle(path, body, req) {
   }
 
   if (path === '/friend/accept' || path === '/friend/reject') {
+    body.from = await resolveCode(body.from);
     const from = clean(body.from, 32).toUpperCase();
     if (!CODE_RE.test(from)) return { status: 400, json: { error: 'bad-code' } };
     const box = await getInbox(code);
@@ -1288,7 +1442,7 @@ async function handle(path, body, req) {
   }
 
   if (path === '/friend/invite') {
-    const to = clean(body.to, 32).toUpperCase();
+    const to = await resolveCode(body.to);
     const room = clean(body.room, 16).toUpperCase();
     const g = clean(body.g, 16) || 'quiz';
     if (!CODE_RE.test(to) || !room) return { status: 400, json: { error: 'bad-input' } };
@@ -1305,14 +1459,14 @@ async function handle(path, body, req) {
   }
 
   if (path === '/friend/remove') {
-    const who = clean(body.code, 32).toUpperCase();
+    const who = await resolveCode(body.code);
     me.friends = me.friends.filter(function (c) { return c !== who; });
     await putPlayer(me);
     return { status: 200, json: { ok: true } };
   }
 
   if (path === '/friend/block') {
-    const who = clean(body.code, 32).toUpperCase();
+    const who = await resolveCode(body.code);
     if (!CODE_RE.test(who)) return { status: 400, json: { error: 'bad-code' } };
     if (me.blocked.indexOf(who) < 0) me.blocked.push(who);
     me.friends = me.friends.filter(function (c) { return c !== who; });
@@ -1321,7 +1475,7 @@ async function handle(path, body, req) {
   }
 
   if (path === '/friend/unblock') {
-    const who = clean(body.code, 32).toUpperCase();
+    const who = await resolveCode(body.code);
     me.blocked = me.blocked.filter(function (c) { return c !== who; });
     await putPlayer(me);
     return { status: 200, json: { ok: true } };
