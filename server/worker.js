@@ -55,7 +55,7 @@ const TOKEN_TTL = 7 * 24 * 3600 * 1000;
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
-  process.exit(1);
+  if (typeof process !== 'undefined' && typeof process.exit === 'function') process.exit(1);
 }
 
 /* ---------- mantle helpers (key never leaves the server) ---------- */
