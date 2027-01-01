@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.183500';
+const BUILD = '2027.01.01.185000';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -913,8 +913,18 @@ async function handle(path, body, req) {
         else if (doc.res === 'O') winner = guestId;
       } else if (doc.g === 'tarneeb') {
         if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
-        if (doc.res === 'W0') winner = hostId;
-        else if (doc.res === 'W1') winner = guestId;
+        /* الطرنيب ٤ لاعبين بشركاء: فريق 0 = المقاعد 0 و2، فريق 1 = المقاعد 1 و3 */
+        let mySeat = -1;
+        if (code === hostId) mySeat = 0;
+        else if (code === guestId) mySeat = 1;
+        else {
+          const ss = Array.isArray(doc.seats) ? doc.seats : [];
+          for (let i = 0; i < ss.length; i++) {
+            if (ss[i] && String(ss[i].id).toUpperCase() === code) { mySeat = i; break; }
+          }
+        }
+        if (mySeat < 0) return { status: 403, json: { error: 'not-a-player' } };
+        winner = (doc.res === 'W' + (mySeat % 2)) ? code : '__other__';
       } else if (doc.g === 'domino') {
         if (doc.resBy !== 'srv') return { status: 409, json: { error: 'not-server-verified' } };
         if (doc.res === 'W0') winner = hostId;
