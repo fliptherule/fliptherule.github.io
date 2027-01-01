@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.237000';
+const BUILD = '2027.01.01.239000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1012,8 +1012,10 @@ async function handle(path, body, req) {
     const startedAt = Number(await getFlag('admin_setup_start') || 0);
     const SETUP_WINDOW = 30 * 60000;
     if (!hasAdmin && !startedAt) await setFlag('admin_setup_start', String(Date.now()));
-    const setupOpen = !hasAdmin && startedAt && (Date.now() - (startedAt || Date.now())) < SETUP_WINDOW;
-    const minutesLeft = setupOpen ? Math.max(0, Math.ceil((SETUP_WINDOW - (Date.now() - startedAt)) / 60000)) : 0;
+    const setupTokenSet = !!(await getFlag('setup_token_hash'));
+    const setupExp = Number(await getFlag('setup_exp') || 0);
+    const setupOpen = !hasAdmin && setupTokenSet && setupExp > Date.now();
+    const minutesLeft = setupOpen ? Math.max(0, Math.ceil((setupExp - Date.now()) / 60000)) : 0;
 
     if (path === '/admin') {
       const page = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
@@ -1022,6 +1024,7 @@ async function handle(path, body, req) {
 <div style="max-width:420px;margin:40px auto;background:#241a44;border-radius:18px;padding:22px">
 <div style="font-size:20px;font-weight:800;margin-bottom:6px">توزيع أكواد الدعوة</div>
 <div id="hint" style="font-size:13px;opacity:.75;margin-bottom:16px"></div>
+<input id="tk" type="hidden">
 <input id="p1" type="password" placeholder="كلمة السر الإدارية" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;margin-bottom:10px">
 <input id="p2" type="password" placeholder="أعد كتابة كلمة السر" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;margin-bottom:12px;display:none">
 <button id="go" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700"></button>
@@ -1030,7 +1033,8 @@ async function handle(path, body, req) {
 <script>
 var MODE='', T='';
 fetch('/admin/info').then(function(r){return r.json();}).then(function(j){
-  if(j.setupOpen){MODE='setup';document.getElementById('hint').textContent='أول مرة: اختار كلمة سر إدارية. عندك '+j.minutesLeft+' دقيقة.';document.getElementById('p2').style.display='block';document.getElementById('go').textContent='احفظ كلمة السر';}
+  var mTok=new URLSearchParams(location.search).get('setup')||'';
+  if(j.setupOpen){MODE='setup';document.getElementById('tk').value=mTok;document.getElementById('hint').textContent=(mTok?'التهيئة الأولية — اختار كلمة السر الإدارية. تنتهي صلاحية الرابط بعد '+j.minutesLeft+' دقيقة.':'الرابط ناقص التوكن. اطلب رابط التهيئة من صاحب اللعبة.');document.getElementById('p2').style.display='block';document.getElementById('go').textContent='احفظ كلمة السر';if(!mTok)document.getElementById('go').disabled=true;}
   else if(j.hasAdmin){MODE='login';document.getElementById('hint').textContent='ادخل بكلمة السر الإدارية.';document.getElementById('go').textContent='دخول';}
   else {MODE='closed';document.getElementById('hint').textContent='مدة التهيئة خلصت. لازم إعادة تفعيل من صاحب اللعبة.';document.getElementById('go').textContent='مقفول';document.getElementById('go').disabled=true;}
 }).catch(function(){document.getElementById('hint').textContent='مش قادر أوصل للسيرفر';});
@@ -1038,7 +1042,7 @@ document.getElementById('go').onclick=function(){
   var b=this; if(MODE==='closed') return;
   var p1=document.getElementById('p1').value, p2=document.getElementById('p2').value;
   var url = MODE==='setup' ? '/admin/setup' : '/admin/login';
-  var body = MODE==='setup' ? {pass:p1, pass2:p2} : {pass:p1};
+  var body = MODE==='setup' ? {token:document.getElementById('tk').value, pass:p1, pass2:p2} : {pass:p1};
   document.getElementById('msg').textContent='';
   b.disabled=true;
   fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
@@ -1068,7 +1072,16 @@ document.getElementById('go').onclick=function(){
 
     if (path === '/admin/setup') {
       if (hasAdmin) return { status: 403, json: { error: 'already-set' } };
-      if (!setupOpen) return { status: 403, json: { error: 'window-closed' } };
+      /* توكن إعداد سري لمرة واحدة: متخزن على السيرفر كـhash بس، وبيتمسح أول ما كلمة السر تتحدد */
+      const stHash = await getFlag('setup_token_hash');
+      if (!stHash) return { status: 403, json: { error: 'setup-disabled' } };
+      const stExp = Number(await getFlag('setup_exp') || 0);
+      if (!(stExp > Date.now())) return { status: 403, json: { error: 'setup-expired' } };
+      const tokIn = String(body.token || '');
+      if (!tokIn || (await sha256hex(tokIn)) !== stHash) {
+        await logEvent('admin-setup-badtoken', '', 'ip:' + ip);
+        return { status: 403, json: { error: 'bad-token' } };
+      }
       const p1 = String(body.pass || ''), p2 = String(body.pass2 || '');
       if (p1.length < 8) return { status: 400, json: { error: 'short' } };
       if (p1 !== p2) return { status: 400, json: { error: 'mismatch' } };
@@ -1077,6 +1090,7 @@ document.getElementById('go').onclick=function(){
       await setFlag('admin_salt', salt);
       await setFlag('admin_hash', hash);
       await setFlag('admin_set', String(Date.now()));
+      await setFlag('setup_token_hash', '');
       await logEvent('admin-setup', '', 'ip:' + ip);
       const exp = Date.now() + 30 * 60000;
       const sig = await sha256hex('admin|' + exp + '|' + SERVER_SECRET);
