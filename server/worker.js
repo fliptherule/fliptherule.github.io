@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.201500';
+const BUILD = '2027.01.01.202500';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -818,6 +818,7 @@ async function handle(path, body, req) {
     if (!pp || !pp.pin) {
       /* نفس شغل الهاش على salt وهمي عشان التوقيت ما يفرّقش بين كود موجود ومش موجود */
       await hashPin(pin, DUMMY_SALT, 50000, pc);
+      await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
     }
     const h = await hashPin(pin, pp.pin.salt, pp.pin.iter, pc);
