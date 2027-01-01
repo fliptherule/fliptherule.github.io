@@ -223,58 +223,104 @@ PlayBox.register({
 
     /* ---------- AI ---------- */
     var VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+    /* جداول مواقع القطع (من منظور الأبيض) — بتخلي الكمبيوتر يحتل النص ويطوّر قطعه */
+    var PST = {
+      p: [0,0,0,0,0,0,0,0, 60,60,60,60,60,60,60,60, 12,16,20,24,24,20,16,12, 6,8,12,18,18,12,8,6, 2,4,8,14,14,8,4,2, 2,-2,2,6,6,2,-2,2, 2,4,4,-8,-8,4,4,2, 0,0,0,0,0,0,0,0],
+      n: [-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40, -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30, -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30, -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50],
+      b: [-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10, -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10, -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20],
+      r: [0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0],
+      q: [-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5, 0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20],
+      k: [-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10, 20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20]
+    };
+    var MATE = 90000;
+
     function evalPos(st) {
-      var s = 0;
+      var s = 0, bw = 0, bb = 0;
       for (var i = 0; i < 64; i++) {
         var p = st.b[i];
         if (!p) continue;
-        var r = i >> 3, c = i & 7;
-        var v = VAL[p.t] + (3.5 - Math.abs(3.5 - r)) * 3 + (3.5 - Math.abs(3.5 - c)) * 3;
+        var idx = p.c === 'w' ? i : ((7 - (i >> 3)) * 8 + (i & 7));
+        var v = VAL[p.t] + (PST[p.t] ? PST[p.t][idx] : 0);
         s += p.c === 'w' ? v : -v;
+        if (p.t === 'b') { if (p.c === 'w') bw++; else bb++; }
       }
+      if (bw >= 2) s += 25;
+      if (bb >= 2) s -= 25;
       return s;
     }
+    function evalForTurn(st) { var e = evalPos(st); return st.turn === 'w' ? e : -e; }
 
-    function search(st, depth, alpha, beta, maxing) {
+    function orderMoves(st, moves, first) {
+      for (var k = 0; k < moves.length; k++) {
+        var m = moves[k];
+        var t = st.b[m.to];
+        m.__s = (t ? VAL[t.t] * 10 - VAL[st.b[m.from].t] : 0) + (m.promo ? 800 : 0);
+      }
+      moves.sort(function (a, b) { return b.__s - a.__s; });
+      if (first) { var i = moves.indexOf(first); if (i > 0) { moves.splice(i, 1); moves.unshift(first); } }
+    }
+
+    /* بحث في الكسب والضرب بس عشان ما يحصلش «أفق» بيخليه يضحي بقطعة */
+    function quiesce(st, alpha, beta, qd) {
+      var stand = evalForTurn(st);
+      if (stand >= beta) return beta;
+      if (stand > alpha) alpha = stand;
+      if (qd > 3) return alpha;
+      var all = legal(st, st.turn), caps = [];
+      for (var i = 0; i < all.length; i++) { var m = all[i]; if (st.b[m.to] || m.promo) caps.push(m); }
+      orderMoves(st, caps);
+      for (var j = 0; j < caps.length; j++) {
+        var v = -quiesce(apply(st, caps[j]), -beta, -alpha, qd + 1);
+        if (v >= beta) return beta;
+        if (v > alpha) alpha = v;
+      }
+      return alpha;
+    }
+
+    function negamax(st, depth, alpha, beta, ply) {
       var moves = legal(st, st.turn);
-      if (!moves.length) return inCheck(st, st.turn) ? (maxing ? -99999 : 99999) : 0;
-      if (depth === 0) return evalPos(st);
-      moves.sort(function (a, b) {
-        var ca = st.b[a.to] ? VAL[st.b[a.to].t] : 0;
-        var cb = st.b[b.to] ? VAL[st.b[b.to].t] : 0;
-        return cb - ca;
-      });
-      if (maxing) {
-        var best = -Infinity;
-        for (var i = 0; i < moves.length; i++) {
-          var v = search(apply(st, moves[i]), depth - 1, alpha, beta, false);
-          if (v > best) best = v;
-          if (best > alpha) alpha = best;
-          if (beta <= alpha) break;
-        }
-        return best;
+      if (!moves.length) return inCheck(st, st.turn) ? (-MATE + ply * 10) : 0;
+      if (depth <= 0) return quiesce(st, alpha, beta, 0);
+      orderMoves(st, moves);
+      var best = -Infinity;
+      for (var i = 0; i < moves.length; i++) {
+        var v = -negamax(apply(st, moves[i]), depth - 1, -beta, -alpha, ply + 1);
+        if (v > best) best = v;
+        if (v > alpha) alpha = v;
+        if (alpha >= beta) break;
       }
-      var worst = Infinity;
-      for (var j = 0; j < moves.length; j++) {
-        var v2 = search(apply(st, moves[j]), depth - 1, alpha, beta, true);
-        if (v2 < worst) worst = v2;
-        if (worst < beta) beta = worst;
-        if (beta <= alpha) break;
-      }
-      return worst;
+      return best;
     }
 
     function aiMove(st) {
       var moves = legal(st, 'b');
       if (!moves.length) return null;
-      if (level === 'easy') return moves[Math.floor(Math.random() * moves.length)];
-      var depth = level === 'hard' ? 3 : 1;
-      var best = null, bestV = Infinity;
-      for (var i = 0; i < moves.length; i++) {
-        var nx = apply(st, moves[i]);
-        var v = search(nx, depth - 1, -Infinity, Infinity, true);
-        v += (Math.random() - 0.5) * 6;
-        if (v < bestV) { bestV = v; best = moves[i]; }
+      if (level === 'easy') {
+        /* مبتدئ: أغلب الوقت عشوائي، وأحيانًا ياخد أكبر قطعة قدامه */
+        if (Math.random() < 0.6) return moves[Math.floor(Math.random() * moves.length)];
+        var sh = moves.map(function (m) { return { m: m, v: -evalForTurn(apply(st, m)) }; });
+        sh.sort(function (a, b) { return b.v - a.v; });
+        return sh[0].m;
+      }
+      var maxDepth = level === 'hard' ? 4 : 3;
+      var budget = level === 'hard' ? 1100 : 600;
+      var t0 = Date.now(), best = moves[0], bestV = -Infinity, lastScored = null;
+      for (var d = 1; d <= maxDepth; d++) {
+        orderMoves(st, moves, best);
+        var localBest = null, localV = -Infinity, scored = [];
+        for (var i = 0; i < moves.length; i++) {
+          var v = -negamax(apply(st, moves[i]), d - 1, -Infinity, Infinity, 1);
+          scored.push({ m: moves[i], v: v });
+          if (v > localV) { localV = v; localBest = moves[i]; }
+          if (Date.now() - t0 > budget) break;
+        }
+        if (localBest) { best = localBest; bestV = localV; lastScored = scored; }
+        if (Date.now() - t0 > budget) break;
+      }
+      /* لو فيه أكتر من حركة بنفس القيمة تقريبًا، نختار واحدة منهم عشوائي عشان ميتكررش نفس الماتش */
+      if (lastScored && lastScored.length > 1) {
+        var top = lastScored.filter(function (x) { return x.v >= bestV - 12; });
+        if (top.length > 1 && Math.random() < 0.4) return top[Math.floor(Math.random() * top.length)].m;
       }
       return best;
     }
@@ -539,7 +585,8 @@ PlayBox.register({
           thinking = false;
           paint();
           var st2 = status(S);
-          if (st2 === 'checkmate') { endGame('win'); return; }
+          /* لو الكمبيوتر عمل كش مات، اللاعب هو اللي خسر — مش العكس */
+          if (st2 === 'checkmate') { endGame(S.turn === 'w' ? 'loss' : 'win'); return; }
           if (st2 === 'stalemate') { endGame('draw'); return; }
           say(st2 === 'check' ? 'كش عليك! دورك' : 'دورك');
           movesEl.textContent = String(S.b.filter(Boolean).length ? moveCount : moveCount);
