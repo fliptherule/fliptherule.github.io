@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.182000';
+const BUILD = '2027.01.01.183000';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -817,9 +817,13 @@ async function handle(path, body, req) {
 
   if (path === '/friends') {
     const out = [];
+    const mineBlocked = me.blocked || [];
     for (const f of me.friends.slice(0, 50)) {
+      if (mineBlocked.indexOf(f) >= 0) continue;
       const p = await getPlayer(f);
-      if (p) out.push(publicCard(p));
+      if (!p) continue;
+      if ((p.blocked || []).indexOf(code) >= 0) continue;
+      out.push(publicCard(p));
     }
     return { status: 200, json: { friends: out } };
   }
@@ -835,18 +839,18 @@ async function handle(path, body, req) {
     const idem = clean(body.idem, 64);
     if (!CODE_RE.test(to)) return { status: 400, json: { error: 'bad-code' } };
     if (to === code) return { status: 400, json: { error: 'self' } };
-    if (me.friends.indexOf(to) >= 0) return { status: 409, json: { error: 'already-friends' } };
-    if (me.blocked.indexOf(to) >= 0) return { status: 409, json: { error: 'blocked' } };
+    if (me.blocked.indexOf(to) >= 0) return { status: 403, json: { error: 'blocked' } };
     const target = await getPlayer(to);
     if (!target) return { status: 404, json: { error: 'no-player' } };
-    if ((target.blocked || []).indexOf(code) >= 0) return { status: 403, json: { error: 'refused' } };
+    if ((target.blocked || []).indexOf(code) >= 0) return { status: 403, json: { error: 'blocked' } };
+    if (me.friends.indexOf(to) >= 0) return { status: 409, json: { error: 'already-friends' } };
     const box = await getInbox(to);
     const dup = box.items.some(function (it) { return it.id === idem && it.from && it.from.code === code; });
     if (!dup) {
       box.items.push({ id: idem || (code + '-' + Date.now()), k: 'req', from: publicCard(me), at: Date.now() });
       await putInbox(to, box.items);
     }
-    return { status: 200, json: { ok: true, duplicate: dup, name: target.name } };
+    return { status: 200, json: { ok: true, duplicate: dup } };
   }
 
   if (path === '/friend/accept' || path === '/friend/reject') {
@@ -958,7 +962,13 @@ export class RoomSeq {
   }
   async fetch(request) {
     let body = {};
-    try { body = await request.json(); } catch (e) { body = {}; }
+    try {
+      const cl = Number(request.headers.get('content-length') || 0);
+      if (cl > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+      const rawTxt = await request.text();
+      if (rawTxt.length > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+      body = rawTxt ? JSON.parse(rawTxt) : {};
+    } catch (e) { body = {}; }
     const ns = String(body.ns || 'hub');
     const code = String(body.code || '').toUpperCase();
     const seat = Number(body.seat);
@@ -1006,7 +1016,16 @@ export default {
     };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     let body = {};
-    try { body = request.method === 'GET' ? {} : await request.json(); } catch (e) { body = {}; }
+    try {
+      if (request.method === 'GET') { body = {}; }
+      else {
+        const cl = Number(request.headers.get('content-length') || 0);
+        if (cl > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+        const rawTxt = await request.text();
+        if (rawTxt.length > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+        body = rawTxt ? JSON.parse(rawTxt) : {};
+      }
+    } catch (e) { body = {}; }
     const path = (url.pathname || '/').replace(/\/+$/, '') || '/';
     const ip = (request.headers.get('cf-connecting-ip') || 'x');
     const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip } };
@@ -1018,7 +1037,7 @@ export default {
     } catch (e) {
       const det = String(e && (e.stack || e.message) || e).slice(0, 500);
       console.log(path + ' 502 ' + det);
-      return new Response(JSON.stringify({ error: 'upstream', detail: det }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
+      return new Response(JSON.stringify({ error: 'حصل خطأ، جرب تاني' }), { status: 502, headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, cors) });
     }
   }
 };
