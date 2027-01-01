@@ -363,13 +363,15 @@ PlayBox.register({
     function makeRoom() {
       var R = roomApi();
       if (!R) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      R.sweep();
       var code = R.code();
       var doc = { g: 'chess', kind: 'live', seed: 1, host: { id: R.me.id, name: R.me.name }, guest: null,
         moves: [], turn: 'w', res: null, created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
-      R.put(code, doc).then(function (ok) {
-        if (!ok) { api.toast('مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+      R.put(code, doc, 'chess').then(function (ok) {
+        if (!ok) { api.toast(R.busy() ? R.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+        R.remember(code, 'chess');
         online = true; myColor = 'w'; appliedN = 0;
-        room = { code: code, side: 'w', doc: doc };
+        room = { code: code, side: 'w', ns: 'chess', doc: doc };
         showOnline(); reset(); poll();
       });
     }
@@ -385,31 +387,41 @@ PlayBox.register({
 
     function postMove(m) {
       var R = roomApi(); if (!R || !online) return;
-      R.get(room.code).then(function (doc) {
+      R.get(room.code, room.ns).then(function (doc) {
         if (!doc) return;
         doc.moves = doc.moves || [];
         doc.moves.push({ f: m.from, t: m.to, p: m.promo || null });
         doc.turn = S.turn;
         appliedN = doc.moves.length;
-        return R.put(room.code, doc);
+        return R.put(room.code, doc, room.ns);
       });
     }
 
     function postRes(res) {
       var R = roomApi(); if (!R || !online) return;
-      R.get(room.code).then(function (doc) {
+      R.get(room.code, room.ns).then(function (doc) {
         if (!doc || doc.res) return;
         doc.res = res;
-        return R.put(room.code, doc);
+        return R.put(room.code, doc, room.ns);
       });
+    }
+
+    /* الغرفة بتتشال بعد الجولة عشان ما نعديش حد المداخل */
+    function dropRoomLater() {
+      var R = roomApi(); if (!R || !room) return;
+      var c = room.code, ns = room.ns;
+      setTimeout(function () { R.del(c, ns); }, 90000);
     }
 
     function poll() {
       clearTimeout(pollT);
       if (!online || !room) return;
       var R = roomApi(); if (!R) return;
-      R.get(room.code).then(function (doc) {
-        if (!doc) { stat('الغرفة اتقفلت أو انتهت'); online = false; return; }
+      R.get(room.code, room.ns).then(function (doc) {
+        if (!doc) {
+          if (R.busy()) { stat(R.busyMsg); pollT = setTimeout(poll, 30000); return; }
+          stat('الغرفة اتقفلت أو انتهت'); online = false; return;
+        }
         room.doc = doc;
         if (doc.guest && doc.guest.name && myColor === 'w') stat('صاحبك ' + doc.guest.name + ' دخل الغرفة');
         var mv = doc.moves || [];
@@ -419,8 +431,9 @@ PlayBox.register({
           afterMove();
         }
         if (doc.res && !over) { finishFromDoc(doc.res); return; }
-        pollT = setTimeout(poll, 1500);
-      }).catch(function () { pollT = setTimeout(poll, 3000); });
+        /* بنسأل بسرعة بس وقت دور الخصم؛ ووقت دوري كل ١٥ ثانية عشان الطلبات تفضل قليلة */
+        pollT = setTimeout(poll, S.turn === myColor ? 15000 : 4500);
+      }).catch(function () { pollT = setTimeout(poll, 8000); });
     }
 
     function finishFromDoc(res) {
@@ -436,11 +449,12 @@ PlayBox.register({
       var R = roomApi();
       if (!R) return;
       online = true; appliedN = 0;
-      room = { code: L.code, side: (L.doc.host && L.doc.host.id === R.me.id) ? 'w' : 'b', doc: L.doc };
+      room = { code: L.code, side: (L.doc.host && L.doc.host.id === R.me.id) ? 'w' : 'b', ns: 'chess', doc: L.doc };
       myColor = room.side;
       if (room.side === 'b' && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
-        R.put(L.code, L.doc);
+        R.put(L.code, L.doc, 'chess');
+        R.remember(L.code, 'chess');
       }
       showOnline(); reset(); poll();
     }
@@ -452,6 +466,7 @@ PlayBox.register({
       if (online && room) {
         var res = kind === 'draw' ? 'draw' : (kind === 'win' ? myColor : (myColor === 'w' ? 'b' : 'w'));
         postRes(res);
+        dropRoomLater();
         if (kind === 'win') { stats.wins++; saveStats(stats); score = stats.wins; heading = 'كسبت صاحبك!'; note = 'كش مات · غرفة ' + room.code; api.vibrate(40); }
         else if (kind === 'loss') { stats.losses++; saveStats(stats); heading = 'خسرت من صاحبك'; note = 'كش مات · غرفة ' + room.code; }
         else { stats.draws = (stats.draws || 0) + 1; saveStats(stats); heading = 'تعادل'; note = 'مفيش حركات قانونية · غرفة ' + room.code; }
@@ -490,7 +505,7 @@ PlayBox.register({
       if (online) {
         say(S.turn === myColor
           ? (st === 'check' ? 'كش عليك! دورك' : 'دورك')
-          : 'دور الخصم… (التزامن ممكن يتأخر ثانية)');
+          : 'دور الخصم… (التزامن ممكن يتأخر ٤–٥ ثواني)');
         return;
       }
       if (S.turn === 'b') {
