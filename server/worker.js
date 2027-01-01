@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.193000';
+const BUILD = '2027.01.01.193500';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
   console.error('missing MANTLE_KEY or SERVER_SECRET');
@@ -1386,7 +1386,7 @@ async function handle(path, body, req) {
     const box = await getInbox(to);
     const dup = box.items.some(function (it) { return it.id === idem && it.from && it.from.code === code; });
     if (!dup) {
-      box.items.push({ id: idem || (code + '-' + Date.now()), k: 'req', from: publicCard(me), at: Date.now() });
+      box.items.push({ id: idem || (code + '-' + Date.now()), k: 'req', from: publicCard(me), fromCode: code, at: Date.now() });
       await putInbox(to, box.items);
     }
     return { status: 200, json: { ok: true, duplicate: dup } };
@@ -1397,7 +1397,7 @@ async function handle(path, body, req) {
     const from = clean(body.from, 32).toUpperCase();
     if (!CODE_RE.test(from)) return { status: 400, json: { error: 'bad-code' } };
     const box = await getInbox(code);
-    const item = box.items.filter(function (it) { return it.k === 'req' && it.from && it.from.code === from; })[0];
+    const item = box.items.filter(function (it) { return it.k === 'req' && ((it.fromCode && it.fromCode === from) || (it.from && it.from.code === from)); })[0];
     if (!item) return { status: 404, json: { error: 'no-request' } };
 
     if (path === '/friend/reject') {
