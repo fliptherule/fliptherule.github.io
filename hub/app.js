@@ -1599,6 +1599,16 @@
         if (!rows.length) { if (!cached) drawRows(wrap, null, false); return; }
         try { localStorage.setItem(LB_KEY, JSON.stringify({ rows: rows.slice(0, 30), at: Date.now() })); } catch (e) {}
         drawRows(wrap, rows, false);
+        var leg = Array.isArray(data.legacy) ? data.legacy : [];
+        if (leg.length) {
+          var lh = '<div class="sec"><h2>السجل السابق</h2></div>' +
+            '<div class="empty" style="text-align:start;line-height:1.7">نتائج مسجلة في النظام القديم، ولم يتم التحقق من ارتباطها بحسابات اللاعبين.</div>' +
+            '<div class="pcard" style="padding:6px 14px">' +
+            leg.slice(0, 20).map(function (r, i) {
+              return '<div class="idrow"><span>' + (i + 1) + '. ' + esc(r.n) + '</span><b>' + fmt(r.s, { unit: 'نقطة' }) + '</b></div>';
+            }).join('') + '</div>';
+          wrap.insertAdjacentHTML('beforeend', lh);
+        }
       })
       .catch(function () { if (!cached) drawRows(wrap, null, true); });
   }
