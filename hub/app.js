@@ -824,7 +824,19 @@
     });
     html += '</div><div class="sec"><h2>أفضل نتايجك</h2></div>' +
       '<div class="pcard" style="padding:6px 14px">' + bestsList() + '</div>' +
-      '<button class="btn ghost" style="margin-top:6px" data-soon="الحساب الدايم جاي في التحديث الجاي">اربط الحساب (قريب)</button>';
+      '<button class="btn ghost" style="margin-top:6px" id="linkBtn">' +
+        (state.player.kind === 'account' ? 'اربط حساب تاني' : 'اربط الحساب') + '</button>' +
+      '<div id="linkBox" hidden style="margin-top:10px;padding:12px;border:1px solid var(--line-2);border-radius:14px;background:rgba(255,255,255,.04)">' +
+        '<b style="display:block;font-size:13.5px;margin-bottom:6px">الربط ده على الجهاز ده بس</b>' +
+        '<p style="font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 6px">مفيش حساب على النت، ومفيش مزامنة بين الأجهزة. الربط بيحوّل تقدّمك لاسم حساب إنت بتختاره، وبيفضل محفوظ في المتصفح ده لوحده.</p>' +
+        '<p style="font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 10px">لو مسحت بيانات المتصفح أو غيّرت الموبايل، النتايج والربط بيروحوا معاهم.</p>' +
+        '<input id="linkAcc" maxlength="64" placeholder="اكتب كود الحساب" style="width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.25);color:#fff;padding:10px;font-size:13px;direction:ltr;text-align:left" />' +
+        '<div style="display:flex;gap:8px;margin-top:8px">' +
+          '<button class="btn accent" id="linkGo" style="flex:1">اربط على الجهاز ده</button>' +
+          '<button class="btn ghost" id="linkCancel">إلغاء</button>' +
+        '</div>' +
+        '<div id="linkErr" hidden style="margin-top:8px;font-size:12px;color:#FFB4A8"></div>' +
+      '</div>';
     return html;
   }
 
@@ -880,6 +892,47 @@
     var sv = document.getElementById('nameSave');
     if (sv) sv.addEventListener('click', saveName);
     if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveName(); });
+
+    var lbtn = document.getElementById('linkBtn');
+    var lbox = document.getElementById('linkBox');
+    if (lbtn && lbox) lbtn.addEventListener('click', function () {
+      lbox.hidden = !lbox.hidden;
+      var ai = document.getElementById('linkAcc');
+      if (ai && !lbox.hidden) ai.focus();
+    });
+    var lc = document.getElementById('linkCancel');
+    if (lc && lbox) lc.addEventListener('click', function () { lbox.hidden = true; });
+    var lg = document.getElementById('linkGo');
+    if (lg) lg.addEventListener('click', doLinkAccount);
+  }
+
+  /* ربط الحساب: محلي بالكامل — مفيش أي طلب على النت */
+  function doLinkAccount() {
+    var inp = document.getElementById('linkAcc');
+    var err = document.getElementById('linkErr');
+    function fail(msg) {
+      if (err) { err.textContent = msg; err.hidden = false; }
+      toast(msg);
+    }
+    var accId = ((inp && inp.value) || '').trim().toUpperCase();
+    if (!accId) { fail('اكتب كود الحساب الأول'); return; }
+    var guestId = state.player.guestId || (state.player.kind === 'guest' ? state.player.id : null);
+    if (!guestId) { fail('مفيش تقدّم على الجهاز ده يتربط'); return; }
+    if (state.player.kind === 'account' && state.player.accountId === accId) { fail('إنت مربوط بالكود ده بالفعل'); return; }
+    var r = linkGuestToAccount({ guestId: guestId, accountId: accId });
+    if (r && r.ok) {
+      toast(r.already ? 'إنت مربوط بالكود ده بالفعل' : 'اتربط على الجهاز ده ✓');
+      render('profile');
+      return;
+    }
+    var why = {
+      'missing-ids': 'ناقص كود الحساب',
+      'bad-account-id': 'الكود لازم يكون ٦ حروف أو أرقام على الأقل',
+      'guest-mismatch': 'مفيش تقدّم ضيف على الجهاز ده',
+      'already-linked-to-other-account': 'الجهاز مربوط بحساب تاني بالفعل',
+      'write-failed': 'المتصفح رفض يحفظ — جرّب تاني'
+    }[r && r.reason] || 'مش عارف أربط دلوقتي — جرّب تاني';
+    fail(why);
   }
 
   var SCREENS = { home: screenHome, games: screenGames, friends: screenFriends, board: screenBoard, profile: screenProfile };
