@@ -831,9 +831,9 @@
         '<p style="font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 6px">مفيش حساب على النت، ومفيش مزامنة بين الأجهزة. الربط بيحوّل تقدّمك لاسم حساب إنت بتختاره، وبيفضل محفوظ في المتصفح ده لوحده.</p>' +
         '<p style="font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 10px">لو مسحت بيانات المتصفح أو غيّرت الموبايل، النتايج والربط بيروحوا معاهم.</p>' +
         '<input id="linkAcc" maxlength="64" placeholder="اكتب كود الحساب" style="width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.25);color:#fff;padding:10px;font-size:13px;direction:ltr;text-align:left" />' +
-        '<div style="display:flex;gap:8px;margin-top:8px">' +
-          '<button class="btn accent" id="linkGo" style="flex:1">اربط على الجهاز ده</button>' +
-          '<button class="btn ghost" id="linkCancel">إلغاء</button>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">' +
+          '<button class="btn accent" id="linkGo" style="width:100%;white-space:nowrap">اربط على الجهاز ده</button>' +
+          '<button class="btn ghost" id="linkCancel" style="width:100%">إلغاء</button>' +
         '</div>' +
         '<div id="linkErr" hidden style="margin-top:8px;font-size:12px;color:#FFB4A8"></div>' +
       '</div>';
