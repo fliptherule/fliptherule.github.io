@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false, stale: false, logLen: 0 };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false, stale: false, logLen: 0, endShown: false };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -77,6 +77,7 @@ PlayBox.register({
 
     var level = 'mid';
     var S = null, busy = false, over = false;
+    var roundNote = '', ended = false;
     var stats = loadStats();
 
     function loadStats() {
@@ -119,6 +120,7 @@ PlayBox.register({
 
     /* ---------- match / round ---------- */
     function newMatch() {
+      roundNote = ''; ended = false;
       S = {
         pts: [0, 0], round: 0, dealer: 0,
         hands: [[], [], [], []], trick: [], trump: -1, declarer: -1, bid: 0,
@@ -128,9 +130,16 @@ PlayBox.register({
       newRound();
     }
 
+    /* بذرة الجولة: نفس الغرفة لازم توزّع نفس الورق في كل جلسة، وكل جولة ورق مختلف */
+    function roundSeed() {
+      if (net.seed == null) return null;
+      var x = ((net.seed >>> 0) ^ Math.imul(S.round + 7, 2654435761)) >>> 0;
+      return x || 1;
+    }
+
     function newRound() {
       S.round++;
-      var d = newDeck(net.seed);
+      var d = newDeck(roundSeed());
       var canon = [d.slice(0, 13), d.slice(13, 26), d.slice(26, 39), d.slice(39, 52)];
       if (net.on) {
         S.hands = [0, 1, 2, 3].map(function (l) { return canon[(l + net.mySeat) % 4]; });
@@ -138,7 +147,7 @@ PlayBox.register({
         S.hands = canon;
       }
       S.trick = []; S.trump = -1; S.declarer = -1; S.bid = 0;
-      S.tricks = [0, 0]; S.phase = 'bid'; S.log = [];
+      S.tricks = [0, 0]; S.phase = 'bid'; S.log = roundNote ? [roundNote] : [];
       var localDealer = net.on ? ((S.dealer - net.mySeat + 4) % 4) : (S.dealer % 4);
       S.bidder = localDealer; S.highBid = 0; S.highBidder = -1;
       S.passed = [false, false, false, false];
@@ -196,7 +205,7 @@ PlayBox.register({
         S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
         render();
         var dk = seatKind(S.declarer);
-        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]);  chooseTrump(S.declarer, su); }, 700);
+        if (dk === 'ai' && !net.on && !net.rebuilding) setTimeout(function () { var su = bestSuit(S.hands[S.declarer]);  chooseTrump(S.declarer, su); }, 700);
         return;
       }
       var n = (S.bidder + 1) % 4;
@@ -223,6 +232,7 @@ PlayBox.register({
       chooseTrump(0, suit);
     }
     function chooseTrump(seat, suit) {
+      if (S.phase !== 'trump' || S.declarer !== seat) return;
       S.trump = suit;
       S.phase = 'play';
       S.leader = seat;
@@ -272,6 +282,7 @@ PlayBox.register({
     }
 
     function finishTrick() {
+      if (S.trick.length !== 4) { busy = false; return; }
       var w = trickWinner();
       var t = TEAM_OF[w];
       S.tricks[t]++;
@@ -289,22 +300,20 @@ PlayBox.register({
       var decl = TEAM_OF[S.declarer];
       var def = 1 - decl;
       var made = S.tricks[decl];
-      var gained, note;
+      var gained, note = '', line;
       if (made >= S.bid) {
         gained = S.bid;
         if (made === 13) { gained += 13; note = 'كبو!'; }
+        S.pts[decl] += gained;
+        line = 'الفريق ' + (decl === 0 ? 'بتاعك' : 'الخصم') + ' خد ' + gained + (note ? ' (' + note + ')' : '');
       } else {
         S.pts[def] += S.bid;
-        note = 'فشل الطلب';
-        S.log.push('فشل الطلب — الخصم خد ' + S.bid);
-        render();
-        setTimeout(nextRoundOrEnd, 1400);
-        return;
+        line = 'فشل الطلب — الخصم خد ' + S.bid;
       }
-      S.pts[decl] += gained;
-      S.log.push('الفريق ' + (decl === 0 ? 'بتاعك' : 'الخصم') + ' خد ' + gained + (note ? ' (' + note + ')' : ''));
+      roundNote = 'الجولة ' + S.round + ' خلصت · ' + line + ' · النتيجة ' + S.pts[0] + '–' + S.pts[1];
+      S.log.push(line);
       render();
-      setTimeout(nextRoundOrEnd, 1400);
+      nextRoundOrEnd();
     }
 
     function nextRoundOrEnd() {
@@ -318,6 +327,11 @@ PlayBox.register({
 
     function endMatch() {
       over = true;
+      render();
+      if (!net.on && !net.rebuilding) setTimeout(showEnd, 600);
+    }
+
+    function showEnd() {
       var win = S.pts[0] >= TARGET;
       stats.matches = (stats.matches || 0) + 1;
       if (win) {
@@ -325,15 +339,12 @@ PlayBox.register({
         if (S.pts[0] > (stats.best || 0)) stats.best = S.pts[0];
       }
       saveStats(stats);
-      render();
-      setTimeout(function () {
-        api.end(S.pts[0], {
-          win: win,
-          heading: win ? 'مبروك، كسبت الماتش!' : 'خسرت الماتش',
-          label: 'نقاط فريقك',
-          note: 'النتيجة ' + S.pts[0] + ' – ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
-        });
-      }, 600);
+      api.end(S.pts[0], {
+        win: win,
+        heading: win ? 'مبروك، كسبت الماتش!' : 'خسرت الماتش',
+        label: 'نقاط فريقك',
+        note: 'النتيجة ' + S.pts[0] + ' – ' + S.pts[1] + ' · المستوى: ' + LEVELS[level]
+      });
     }
 
     /* ---------- AI ---------- */
@@ -725,6 +736,7 @@ PlayBox.register({
         doc.started = true;
         doc.seats = net.seats;
         doc.seed = doc.seed || net.seed;
+        doc.lvl = level;
         net.seed = doc.seed;
         net.doc = doc;
         return r.put(net.code, doc, 'hub').then(function () { startGame(); });
@@ -734,6 +746,10 @@ PlayBox.register({
     function startGame() {
       if (net.started) return;
       net.started = true;
+      net.endShown = false;
+      /* مستوى الكمبيوتر لازم يكون واحد في كل الجلسات، وإلا كل واحد بيلعب غير التاني */
+      if (net.doc && net.doc.lvl) level = net.doc.lvl;
+      if (chips) chips.style.display = 'none';
       modeBar.style.display = 'none';
       netEl.innerHTML = '<div class="chcard" style="padding:8px 12px;margin:0"><div class="chlbl" style="margin:0">غرفة ' + net.code +
         ' · إنت ' + (net.mySeat === 0 ? 'صاحب الغرفة' : 'لاعب ' + (net.mySeat + 1)) + '</div></div>';
@@ -787,8 +803,9 @@ PlayBox.register({
         if (!(S.turn >= 0 && S.turn <= 3)) return false;
         if (!(S.bidder >= 0 && S.bidder <= 3)) return false;
       }
-      var total = S.hands[0].length + S.hands[1].length + S.hands[2].length + S.hands[3].length + S.trick.length;
+      var total = S.hands[0].length + S.hands[1].length + S.hands[2].length + S.hands[3].length + S.trick.length + 4 * (S.tricks[0] + S.tricks[1]);
       if (S.phase === 'play' && total !== 52) return false;
+      if (S.trick.length > 4) return false;
       return true;
     }
 
@@ -848,6 +865,7 @@ PlayBox.register({
       net.applied = log.length ? (log[log.length - 1].n || 0) : 0;
       render();
       step();
+      if (over && !net.endShown) { net.endShown = true; setTimeout(showEnd, 400); }
       return true;
     }
 
@@ -883,8 +901,8 @@ PlayBox.register({
             if (net.stale) netEl.innerHTML = '<div class="chcard" style="padding:8px 12px;margin:0"><div class="chlbl" style="margin:0">بحدث… استنى لحظة</div></div>';
           }
         }
-        net.pollT = setTimeout(poll, 4500);
-      }).catch(function () { net.pollT = setTimeout(poll, 4500); });
+        net.pollT = setTimeout(poll, 2000);
+      }).catch(function () { net.pollT = setTimeout(poll, 2000); });
     }
 
     /* رجوع الجلسة من الخلفية: نعيد البناء من السجل بدل ما نفضل بحالة قديمة */
