@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.247000';
+const BUILD = '2027.01.01.248000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -913,7 +913,12 @@ async function handle(path, body, req) {
     /* إطلاق محدود: مفيش حساب جديد من غير كود دعوة، والقفل بيتقفل تلقائيًا لو ظهر خلل */
     const existingP = await getPlayer(code);
     let testSignup = false;
-    if (!existingP) {
+    /* الضيف: جلسة من غير كود دعوة ومن غير قفل التسجيل — الحساب المسجل بس هو اللي بيتطلب له كود */
+    const isGuest = /^GUEST-/i.test(code);
+    if (!existingP && isGuest) {
+      await logEvent('guest-session', code, 'ok');
+    }
+    if (!existingP && !isGuest) {
       if (!(await regOpen())) return { status: 403, json: { error: 'registration-closed' } };
       const inv = clean(body.invite, 24);
       if (!inv) return { status: 403, json: { error: 'invite-required' } };
@@ -926,6 +931,7 @@ async function handle(path, body, req) {
     }
     const p = await ensurePlayer(code, nm);
     if (testSignup && p && p.test !== 1) { p.test = 1; try { await putPlayer(p); } catch (e) {} }
+    if (isGuest && p && p.guest !== 1) { p.guest = 1; try { await putPlayer(p); } catch (e) {} }
     const devRaw = clean(body.dev, 80);
     const devHash = devRaw ? await sha256hex(devRaw) : '';
     if (p && p.pin) {
