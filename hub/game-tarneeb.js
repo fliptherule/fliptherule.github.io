@@ -867,17 +867,20 @@ PlayBox.register({
         over = false; busy = false;
         aiTick = 0;
         newMatch();
-        aiAdvance();
+        /* أونلاين: بنطبق الحركات اللي في السجل بس — الكمبيوتر بيتحرك عن طريق السيرفر
+           بعد إعادة البناء، وإلا الحالة المحلية بتسبق السجل وتقف الجولة */
+        if (!net.on) aiAdvance();
         for (var i = 0; i < log.length; i++) {
           var a = log[i];
           busy = false;
           try { applyAction(a); } catch (e) { console.warn('PB tarneeb replay skip', a.k, a.n, e && e.message); }
-          aiAdvance();
+          if (!net.on) aiAdvance();
         }
         ok = validState();
       } catch (e) { console.warn('PB tarneeb replay failed', e && e.message); ok = false; }
       net.rebuilding = false;
       net.aiWait = false;
+      if (net.on && ok) setTimeout(function () { try { aiAdvance(); } catch (e) {} }, 60);
       if (!ok) {
         S = prev; over = prevOver;
         net.stale = true;
