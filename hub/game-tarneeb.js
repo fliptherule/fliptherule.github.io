@@ -760,10 +760,10 @@ PlayBox.register({
     /* الحركة بتروح للسيرفر وهو اللي بيديها رقم متسلسل — وكل الجلسات بتطبق بنفس الرقم ده */
     function pushAction(a) {
       var r = R();
-      if (!r || !net.on || !r.append || net.rebuilding) return;
+      if (!r || !net.on || !r.act || net.rebuilding) return;
       var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
-      r.append(net.code, seat, a, 'hub').then(function (res) {
-        if (!res || res.status !== 200 || !res.json || !res.json.ok) {
+      r.act(net.code, 'tarneeb', a, 'hub').then(function (res) {
+        if (!res || !res.ok) {
           api.toast('الحركة مابعتتش — جرّب تاني');
           return;
         }
