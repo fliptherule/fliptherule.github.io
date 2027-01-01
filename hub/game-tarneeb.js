@@ -613,7 +613,7 @@ PlayBox.register({
 
     function showWaiting(msg) {
       var r = R();
-      var link = r ? r.link(net.code) : '';
+      var link = r ? r.link(net.code, net.doc && net.doc.invite) : '';
       var rows = [0, 1, 2, 3].map(function (i) {
         var w = net.seats[i];
         var me = w && w.id === myId();
@@ -670,7 +670,7 @@ PlayBox.register({
         var code = r.code();
         var doc = { g: 'tarneeb', kind: 'live', host: { id: myId(), name: myName() },
           seats: [{ id: myId(), name: myName() }, null, null, null],
-          seed: Math.floor(Math.random() * 2000000000), started: false, actions: [], res: null,
+          seed: Math.floor(Math.random() * 2000000000), invite: r.invite ? r.invite() : '', started: false, actions: [], res: null,
           created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
         r.put(code, doc, 'hub').then(function (ok) {
           if (!ok) { api.toast(r.authFail() ? r.authMsg : r.busy() ? r.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
