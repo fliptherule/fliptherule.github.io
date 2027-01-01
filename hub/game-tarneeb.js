@@ -15,6 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -92,11 +93,16 @@ PlayBox.register({
     }
 
     /* ---------- deck ---------- */
-    function newDeck() {
+    function newDeck(seed) {
       var d = [];
       for (var s = 0; s < 4; s++) for (var r = 2; r <= 14; r++) d.push({ r: r, s: s });
+      var rnd;
+      if (seed !== undefined && seed !== null) {
+        var x = (seed >>> 0) || 1;
+        rnd = function () { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+      } else { rnd = Math.random; }
       for (var i = d.length - 1; i > 0; i--) {
-        var j = Math.floor(Math.random() * (i + 1));
+        var j = Math.floor(rnd() * (i + 1));
         var t = d[i]; d[i] = d[j]; d[j] = t;
       }
       return d;
@@ -115,8 +121,13 @@ PlayBox.register({
 
     function newRound() {
       S.round++;
-      var d = newDeck();
-      S.hands = [d.slice(0, 13), d.slice(13, 26), d.slice(26, 39), d.slice(39, 52)];
+      var d = newDeck(net.seed);
+      var canon = [d.slice(0, 13), d.slice(13, 26), d.slice(26, 39), d.slice(39, 52)];
+      if (net.on) {
+        S.hands = [0, 1, 2, 3].map(function (l) { return canon[(l + net.mySeat) % 4]; });
+      } else {
+        S.hands = canon;
+      }
       S.trick = []; S.trump = -1; S.declarer = -1; S.bid = 0;
       S.tricks = [0, 0]; S.phase = 'bid'; S.log = [];
       S.bidder = S.dealer % 4; S.highBid = 0; S.highBidder = -1;
@@ -174,7 +185,8 @@ PlayBox.register({
         S.bid = S.highBid;
         S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
         render();
-        if (S.declarer !== 0) setTimeout(function () { chooseTrump(S.declarer, bestSuit(S.hands[S.declarer])); }, 700);
+        var dk = seatKind(S.declarer);
+        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) pushAction({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); chooseTrump(S.declarer, su); }, 700);
         return;
       }
       var n = (S.bidder + 1) % 4;
@@ -196,6 +208,10 @@ PlayBox.register({
       return best;
     }
 
+    function chooseTrumpLocal(suit) {
+      if (net.on) pushAction({ k: 'trump', s: net.mySeat, su: suit });
+      chooseTrump(0, suit);
+    }
     function chooseTrump(seat, suit) {
       S.trump = suit;
       S.phase = 'play';
@@ -360,24 +376,40 @@ PlayBox.register({
       return lowest(legal);
     }
 
+    /* مين صاحب المقعد المحلي: أنا / إنسان تاني / كمبيوتر */
+    function seatKind(localSeat) {
+      if (!net.on) return localSeat === 0 ? 'me' : 'ai';
+      if (localSeat === 0) return 'me';
+      var canonical = (localSeat + net.mySeat) % 4;
+      var who = net.seats[canonical];
+      if (!who) return net.isHost ? 'ai' : 'wait';
+      if (who.id === (window.PB_ROOM && PB_ROOM.me ? PB_ROOM.me.id : '')) return 'me';
+      return 'wait';
+    }
+
     function step() {
       if (over || busy) return;
       if (S.phase === 'bid') {
-        if (S.bidder === 0) return; // wait for the human
+        var bk = seatKind(S.bidder);
+        if (bk !== 'ai') return;               // أنا أو لاعب تاني: استنى
         busy = true;
         setTimeout(function () {
           busy = false;
-          doBid(S.bidder, aiBid(S.bidder));
+          var v = aiBid(S.bidder);
+          if (net.on) pushAction({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v });
+          doBid(S.bidder, v);
         }, 650);
         return;
       }
       if (S.phase !== 'play') return;
-      if (S.turn === 0) return;
+      var pk = seatKind(S.turn);
+      if (pk !== 'ai') return;
       busy = true;
       setTimeout(function () {
         busy = false;
-        if (S.phase !== 'play' || S.turn === 0) return;
+        if (S.phase !== 'play' || seatKind(S.turn) !== 'ai') return;
         var c = aiPlay(S.turn);
+        if (net.on) pushAction({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } });
         playCard(S.turn, c);
       }, level === 'hard' ? 620 : 700);
     }
@@ -486,12 +518,19 @@ PlayBox.register({
         return;
       }
       var b = e.target.closest('[data-bid]');
-      if (b && S.phase === 'bid' && S.turn === 0) { doBid(0, Number(b.getAttribute('data-bid'))); return; }
+      if (b && S.phase === 'bid' && S.turn === 0) {
+        var bv = Number(b.getAttribute('data-bid'));
+        if (net.on) pushAction({ k: 'bid', s: net.mySeat, v: bv });
+        doBid(0, bv);
+        return;
+      }
       var tr = e.target.closest('[data-trump]');
-      if (tr && S.phase === 'trump' && S.declarer === 0) { chooseTrump(0, Number(tr.getAttribute('data-trump'))); return; }
+      if (tr && S.phase === 'trump' && S.declarer === 0) { chooseTrumpLocal(Number(tr.getAttribute('data-trump'))); return; }
       var card = e.target.closest('.tnhand .tncard');
       if (card && S.phase === 'play' && S.turn === 0) {
-        playCard(0, { r: Number(card.getAttribute('data-r')), s: Number(card.getAttribute('data-s')) });
+        var cc = { r: Number(card.getAttribute('data-r')), s: Number(card.getAttribute('data-s')) };
+        if (net.on) pushAction({ k: 'play', s: net.mySeat, c: cc });
+        playCard(0, cc);
       }
     });
 
@@ -525,8 +564,211 @@ PlayBox.register({
     }).join('');
     root.insertBefore(chips, root.firstChild);
 
+
+    /* ---------------- تحدي صاحبك: غرفة ٤ مقاعد ---------------- */
+    var netEl = document.createElement('div');
+    netEl.id = 'tnNet';
+    netEl.style.cssText = 'margin-bottom:8px';
+    root.insertBefore(netEl, root.firstChild);
+
+    var modeBar = document.createElement('div');
+    modeBar.className = 'levels';
+    modeBar.id = 'tnMode';
+    modeBar.innerHTML = '<button class="lvl on" data-tnmode="ai">مع الكمبيوتر</button>' +
+      '<button class="lvl" data-tnmode="online">تحدي صاحبك</button>';
+    root.insertBefore(modeBar, netEl);
+
+    function R() { return window.PB_ROOM || null; }
+    function myId() { var r = R(); return r && r.me ? r.me.id : ''; }
+    function myName() { var r = R(); return r && r.me ? r.me.name : 'لاعب'; }
+
+    function seatName(i) {
+      var w = net.seats[i];
+      return w ? (w.name || 'لاعب') : 'فاضي';
+    }
+
+    function showWaiting(msg) {
+      var r = R();
+      var link = r ? r.link(net.code) : '';
+      var rows = [0, 1, 2, 3].map(function (i) {
+        var w = net.seats[i];
+        var me = w && w.id === myId();
+        return '<div class="chrow" style="justify-content:space-between">' +
+          '<span>' + (i === 0 ? 'صاحب الغرفة' : 'مقعد ' + (i + 1)) + '</span>' +
+          '<b style="color:' + (w ? '#8AF0DC' : '#9B93B8') + '">' + (me ? 'إنت' : seatName(i)) + '</b></div>';
+      }).join('');
+      var full = net.seats.filter(Boolean).length;
+      var btns = '';
+      if (net.isHost) {
+        btns = (full >= 4 ? '<button class="btn accent" id="tnStart" style="width:100%">ابدأ اللعب</button>' : '') +
+          '<button class="btn ghost" id="tnStartAI" style="width:100%;margin-top:6px">ابدأ بكمبيوتر بدل الناقص</button>';
+      }
+      netEl.innerHTML =
+        '<div class="chcard" style="padding:10px 12px;margin:0">' +
+          '<div class="chlbl" style="margin:0 0 6px">غرفة ' + net.code + ' · ' + full + ' من 4</div>' +
+          '<input class="churl" readonly value="' + link + '" />' +
+          '<button class="btn accent" id="tnShare" style="width:100%">ابعت اللينك لصاحبك</button>' +
+          '<div style="margin-top:8px">' + rows + '</div>' +
+          btns +
+          '<div class="chnote" style="margin-top:6px">' + (msg || 'مستني اللاعبين…') + '</div>' +
+        '</div>';
+      var sh = root.querySelector('#tnShare');
+      if (sh) sh.addEventListener('click', function () { r.share(link); });
+      var st1 = root.querySelector('#tnStart');
+      if (st1) st1.addEventListener('click', function () { startAsHost(); });
+      var st2 = root.querySelector('#tnStartAI');
+      if (st2) st2.addEventListener('click', function () { startAsHost(); });
+    }
+
+    function createRoom() {
+      var r = R();
+      if (!r) { api.toast('اللعب مع صاحبك محتاج نت'); return; }
+      r.sweep();
+      var prev = r.last ? r.last('hub') : null;
+      var go = function (code, doc) {
+        net.on = true; net.isHost = true; net.mySeat = 0; net.code = code; net.doc = doc;
+        net.seats = doc.seats; net.applied = 0;
+        netEl.style.display = 'block';
+        showWaiting();
+        poll();
+      };
+      if (prev && prev.code) {
+        r.get(prev.code, 'hub').then(function (doc) {
+          var mine = doc && doc.g === 'tarneeb' && doc.kind === 'live' && doc.host && doc.host.id === myId() &&
+            !doc.started && (!doc.exp || doc.exp > Date.now());
+          if (mine) { net.seed = doc.seed; go(prev.code, doc); return; }
+          fresh();
+        });
+        return;
+      }
+      fresh();
+      function fresh() {
+        var code = r.code();
+        var doc = { g: 'tarneeb', kind: 'live', host: { id: myId(), name: myName() },
+          seats: [{ id: myId(), name: myName() }, null, null, null],
+          seed: Math.floor(Math.random() * 2000000000), started: false, actions: [], res: null,
+          created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
+        r.put(code, doc, 'hub').then(function (ok) {
+          if (!ok) { api.toast(r.busy() ? r.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+          r.remember(code, 'hub');
+          net.seed = doc.seed;
+          go(code, doc);
+        });
+      }
+    }
+
+    function joinRoom(L) {
+      var r = R();
+      if (!r) return;
+      var doc = L.doc;
+      net.on = true; net.isHost = (doc.host && doc.host.id === myId()); net.code = L.code; net.doc = doc;
+      net.seats = doc.seats || [{ id: doc.host.id, name: doc.host.name }, null, null, null];
+      net.seed = doc.seed;
+      var seat = -1;
+      for (var i = 0; i < 4; i++) if (net.seats[i] && net.seats[i].id === myId()) seat = i;
+      if (seat < 0) {
+        for (var j = 1; j < 4; j++) if (!net.seats[j]) { seat = j; break; }
+        if (seat < 0) { api.toast('الغرفة كاملة (٤ لاعبين)'); return; }
+        net.seats[seat] = { id: myId(), name: myName() };
+        doc.seats = net.seats;
+        r.put(L.code, doc, 'hub');
+        r.remember(L.code, 'hub');
+      }
+      net.mySeat = seat;
+      netEl.style.display = 'block';
+      if (doc.started) { startGame(); return; }
+      showWaiting();
+      poll();
+    }
+
+    function startAsHost() {
+      var r = R();
+      if (!r || !net.isHost) return;
+      r.get(net.code, 'hub').then(function (doc) {
+        if (!doc) return;
+        doc.started = true;
+        doc.seats = net.seats;
+        doc.seed = doc.seed || net.seed;
+        net.seed = doc.seed;
+        net.doc = doc;
+        return r.put(net.code, doc, 'hub').then(function () { startGame(); });
+      });
+    }
+
+    function startGame() {
+      if (net.started) return;
+      net.started = true;
+      modeBar.style.display = 'none';
+      netEl.innerHTML = '<div class="chcard" style="padding:8px 12px;margin:0"><div class="chlbl" style="margin:0">غرفة ' + net.code +
+        ' · إنت ' + (net.mySeat === 0 ? 'صاحب الغرفة' : 'لاعب ' + (net.mySeat + 1)) + '</div></div>';
+      newMatch();
+      poll();
+    }
+
+    function pushAction(a) {
+      var r = R();
+      if (!r || !net.on) return;
+      r.get(net.code, 'hub').then(function (doc) {
+        if (!doc) return;
+        doc.actions = doc.actions || [];
+        doc.actions.push(a);
+        net.applied = doc.actions.length;
+        net.doc = doc;
+        return r.put(net.code, doc, 'hub');
+      });
+    }
+
+    function applyAction(a) {
+      var local = (a.s - net.mySeat + 4) % 4;
+      if (a.k === 'bid') doBid(local, a.v);
+      else if (a.k === 'trump') chooseTrump(local, a.su);
+      else if (a.k === 'play') playCard(local, a.c);
+    }
+
+    function poll() {
+      clearTimeout(net.pollT);
+      if (!net.on || !net.code) return;
+      var r = R();
+      if (!r) return;
+      r.get(net.code, 'hub').then(function (doc) {
+        if (doc) {
+          net.doc = doc;
+          net.seats = doc.seats || net.seats;
+          if (!net.started && doc.started) { startGame(); return; }
+          if (!net.started) {
+            showWaiting();
+          } else {
+            var acts = doc.actions || [];
+            for (var k = net.applied; k < acts.length; k++) applyAction(acts[k]);
+            net.applied = acts.length;
+            if (doc.res && over === false) { /* النتيجة بتتحسب محليًا من نفس المحرك */ }
+          }
+        }
+        net.pollT = setTimeout(poll, 4500);
+      }).catch(function () { net.pollT = setTimeout(poll, 4500); });
+    }
+
+    root.addEventListener('click', function (e) {
+      var mb = e.target.closest('[data-tnmode]');
+      if (!mb) return;
+      var m = mb.getAttribute('data-tnmode');
+      Array.prototype.forEach.call(root.querySelectorAll('#tnMode .lvl'), function (x) { x.classList.toggle('on', x === mb); });
+      if (m === 'ai') {
+        net.on = false; net.started = false; clearTimeout(net.pollT);
+        netEl.style.display = 'none'; netEl.innerHTML = '';
+        newMatch();
+      } else { createRoom(); }
+    });
+
+    if (window.PB_LIVE && window.PB_LIVE.doc && window.PB_LIVE.doc.g === 'tarneeb') {
+      var L0 = window.PB_LIVE; window.PB_LIVE = null;
+      var onBtn = root.querySelector('#tnMode [data-tnmode="online"]');
+      if (onBtn) Array.prototype.forEach.call(root.querySelectorAll('#tnMode .lvl'), function (x) { x.classList.toggle('on', x === onBtn); });
+      joinRoom(L0);
+    }
+
     this.unmount = function () {};
-    newMatch();
+    if (!net.started) newMatch();
     try { if (!localStorage.getItem('playbox.tarneeb.rules')) showRules(); } catch (e) { showRules(); }
 
     /* test hook */
