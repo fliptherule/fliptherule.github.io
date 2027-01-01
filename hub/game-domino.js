@@ -143,7 +143,7 @@ PlayBox.register({
       '</style>' +
       '<div class="levels" id="dmMode">' +
         '<button class="lvl on" data-mode="ai">مع الكمبيوتر</button>' +
-        '<button class="lvl" data-mode="online">تحدي صاحبك 🤺</button>' +
+        '<button class="lvl" data-mode="online">تحدي صاحبك</button>' +
       '</div>' +
       '<div id="dmOn" style="display:none;margin-bottom:8px"></div>' +
       '<div class="ghud">' +
