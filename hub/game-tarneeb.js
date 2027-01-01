@@ -829,20 +829,28 @@ PlayBox.register({
     function aiAdvance() {
       for (var g = 0; g < 300; g++) {
         if (over) return;
+        /* في اللعب الأونلاين السيرفر هو المصدر الوحيد للحالة: حركة الكمبيوتر بتتبعتله
+           ومابتتطبقش محليًا، والرد بييجي مع الـpoll — كده كل الأجهزة بتشوف نفس الترتيب */
+        var online = net.on && !net.rebuilding;
         if (S.phase === 'bid') {
           if (seatKind(S.bidder) !== 'ai') return;
-          doBid(S.bidder, aiBid(S.bidder));
+          var bv = aiBid(S.bidder);
+          if (online) { pushAi({ k: 'bid', s: srvSeat(S.bidder), v: bv }); return; }
+          doBid(S.bidder, bv);
           continue;
         }
         if (S.phase === 'trump') {
           if (seatKind(S.declarer) !== 'ai') return;
-          chooseTrump(S.declarer, bestSuit(S.hands[S.declarer]));
+          var su = bestSuit(S.hands[S.declarer]);
+          if (online) { pushAi({ k: 'trump', s: srvSeat(S.declarer), su: su }); return; }
+          chooseTrump(S.declarer, su);
           continue;
         }
         if (S.phase === 'play') {
           if (seatKind(S.turn) !== 'ai') return;
           var c = aiPlay(S.turn);
           if (!c) return;
+          if (online) { pushAi({ k: 'play', s: srvSeat(S.turn), c: { r: c.r, s: c.s } }); return; }
           playCard(S.turn, c);
           continue;
         }
