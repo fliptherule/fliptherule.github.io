@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.240000';
+const BUILD = '2027.01.01.241000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -389,8 +389,18 @@ async function regOpen() {
   try {
     await ensureBetaSchema();
     const r = await q("SELECT v FROM flags WHERE k='reg_open'");
-    return !(r && r.length) ? true : String(r[0].v) === '1';
+    if (r && r.length && String(r[0].v) === '0') return false;
+    /* قاطع مؤقت: بيتقفل بقرار السيرفر بس، وبيتفتح لوحده بعد المدة */
+    const u = await getFlag('breaker_until');
+    const until = Number(u || 0);
+    if (until && until > Date.now()) return false;
+    return true;
   } catch (e) { return true; }
+}
+async function breakerOn(ms, why, code) {
+  await setFlag('breaker_until', String(Date.now() + (ms || 30 * 60000)));
+  await setFlag('breaker_reason', String(why || '').slice(0, 120));
+  await logEvent('breaker-on', code || '', String(why || ''));
 }
 async function getFlag(k) {
   try { await ensureBetaSchema(); const r = await q('SELECT v FROM flags WHERE k=?', [k]); return r && r.length ? String(r[0].v) : ''; } catch (e) { return ''; }
@@ -1007,7 +1017,7 @@ async function handle(path, body, req) {
   }
 
   /* ---------- صفحة توزيع الأكواد: كلمة سر إدارية مستقلة، مش مرتبطة بأي حساب لاعب ---------- */
-  if (path === '/admin' || path === '/admin/info' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list') {
+  if (path === '/admin' || path === '/admin/info' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list' || path === '/admin/lock' || path === '/admin/unlock') {
     const hasAdmin = !!(await getFlag('admin_hash'));
     const startedAt = Number(await getFlag('admin_setup_start') || 0);
     const SETUP_WINDOW = 30 * 60000;
@@ -1117,6 +1127,27 @@ document.getElementById('go').onclick=function(){
       const exp2 = Date.now() + 30 * 60000;
       const sig2 = await sha256hex('admin|' + exp2 + '|' + SERVER_SECRET);
       return { status: 200, json: { token: 'admin.' + exp2 + '.' + sig2 } };
+    }
+
+    if (path === '/admin/lock' || path === '/admin/unlock') {
+      const t2 = String(body.t || '');
+      const pp = t2.split('.');
+      let okTok = false;
+      if (pp.length === 3 && pp[0] === 'admin') {
+        const ex = Number(pp[1]);
+        okTok = (await sha256hex('admin|' + ex + '|' + SERVER_SECRET)) === pp[2] && ex > Date.now();
+      }
+      if (!okTok) return { status: 403, json: { error: 'no-token' } };
+      if (path === '/admin/lock') {
+        await breakerOn(Number(body.minutes || 30) * 60000, 'manual-admin', '');
+        await logEvent('admin-lock', '', 'ip:' + ip);
+      } else {
+        await setFlag('breaker_until', '0');
+        await setFlag('breaker_reason', '');
+        await setFlag('reg_open', '1');
+        await logEvent('admin-unlock', '', 'ip:' + ip);
+      }
+      return { status: 200, json: { ok: true, open: await regOpen() } };
     }
 
     if (path === '/admin/list') {
@@ -1589,10 +1620,7 @@ document.getElementById('go').onclick=function(){
     if (!(await rateDb('mon:' + code, 30, 60000))) return { status: 429, json: { error: 'slow-down' } };
     const detail = clean(body.detail, 300);
     await logEvent(kind, code, detail);
-    if (kind === 'security' || kind === 'result-mismatch' || kind === 'dup-reward') {
-      await closeRegistration(kind, code);
-      return { status: 200, json: { ok: true, closed: true } };
-    }
+    /* بلاغات العميل بتتسجل بس — القفل قرار السيرفر، مش قرار اللاعب */
     return { status: 200, json: { ok: true } };
   }
 
@@ -1668,7 +1696,7 @@ document.getElementById('go').onclick=function(){
       if (!ins.length) {
         const rk = ns + ':' + rc;
         await logEvent('dup-reward', code, rk);
-        if ((await dupCount(code, rk)) >= 5) await closeRegistration('duplicate-reward', code);
+        if ((await dupCount(code, rk)) >= 5) await breakerOn(30 * 60000, 'duplicate-reward', code);
         return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
       }
       const fresh = (await getPlayer(code)) || me;
