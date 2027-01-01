@@ -164,6 +164,24 @@ async function readToken(tok) {
   return code;
 }
 
+/* ---------- rate limit حقيقي في D1 (العداد في الذاكرة مش مشترك بين الـisolates) ---------- */
+async function rateDb(key, limit, windowMs) {
+  try {
+    const now = Date.now();
+    const rows = await q('SELECT n, ts FROM rate WHERE k=?', [key]);
+    if (!rows.length) {
+      await q('INSERT INTO rate(k,n,ts) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n, ts=excluded.ts', [key, 1, now]);
+      return true;
+    }
+    let n = Number(rows[0].n) || 0, ts = Number(rows[0].ts) || now;
+    if (now - ts > windowMs) { n = 0; ts = now; }
+    if (n >= limit) return false;
+    n++;
+    await q('UPDATE rate SET n=?, ts=? WHERE k=?', [n, ts, key]);
+    return true;
+  } catch (e) { return true; }
+}
+
 /* ---------- tiny rate limiter ---------- */
 const hits = new Map();
 function rate(key, limit, windowMs) {
@@ -261,40 +279,10 @@ async function handle(path, body, req) {
 
   if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ) } };
 
-  if (path === '/diag') {
-    const out = {
-      env: {
-        mantle: !!MANTLE_KEY, secret: !!SERVER_SECRET,
-        hub: !!roomKey('hub'), chess: !!roomKey('chess'), domino: !!roomKey('domino'), quiz: !!roomKey('quiz')
-      },
-      mantleLen: String(MANTLE_KEY || '').length,
-      ns: NS,
-      d1: !!env.PB_DB
-    };
-    try { const c = await q('SELECT count(*) AS n FROM players', []); out.players = c.length ? c[0].n : -1; } catch (e) { out.d1Err = String(e && e.message || e).slice(0, 120); }
-    try { const c2 = await q('SELECT count(*) AS n FROM rooms', []); out.rooms = c2.length ? c2[0].n : -1; } catch (e) {}
-    try {
-      const g = await fetch(NS + 'diag-probe-' + Date.now() + '?t=' + Date.now(), { headers: { 'X-Mantle-Key': MANTLE_KEY } });
-      out.get = g.status;
-    } catch (e) { out.getErr = String(e && e.message || e).slice(0, 120); }
-    try {
-      const w = await fetch(NS + 'diag-probe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Mantle-Key': MANTLE_KEY },
-        body: JSON.stringify({ probe: Date.now() })
-      });
-      out.post = w.status;
-      out.postBody = (await w.text()).slice(0, 160);
-    } catch (e) { out.postErr = String(e && e.message || e).slice(0, 120); }
-    try { const g1 = await getPlayer('DIAGPROBE'); out.playerGet = g1 ? 'found' : 'null'; } catch (e) { out.playerGetErr = String(e && e.message || e).slice(0, 120); }
-    try { await putPlayer({ code: 'DIAGPROBE', name: 'x', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [] }); out.playerPut = 'ok'; } catch (e) { out.playerPutErr = String(e && e.message || e).slice(0, 120); }
-    return { status: 200, json: out };
-  }
-
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
-    if (!rate('s:' + ip, 30, 60000)) return { status: 429, json: { error: 'slow-down' } };
+    if (!(await rateDb('s:' + ip, 20, 60000))) return { status: 429, json: { error: 'slow-down' } };
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
     const p = await ensurePlayer(code, nm);
@@ -327,13 +315,36 @@ async function handle(path, body, req) {
     const which = path.slice(6);
     if (which === 'get') {
       const r = await roomReq(ns, 'room-' + code, 'GET');
-      return { status: r.status === 200 ? 200 : 404, json: r.json };
+      if (r.status !== 200 || !r.json) return { status: 404, json: null };
+      const d = r.json;
+      const members = Array.isArray(d.members) ? d.members : [];
+      if (members.indexOf(code) >= 0) return { status: 200, json: d };
+      const seats = Array.isArray(d.seats) ? d.seats : [];
+      const free = seats.length < 4 || seats.some(function (x) { return !x; });
+      if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
+      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: code } };
     }
     if (which === 'put' || which === 'create') {
       const doc = body.doc;
       if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
       const raw = JSON.stringify(doc);
       if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
+      const cur = await roomReq(ns, 'room-' + code, 'GET');
+      const exists = cur.status === 200 && cur.json;
+      if (exists) {
+        const members = Array.isArray(cur.json.members) ? cur.json.members.slice() : [];
+        const isMember = members.indexOf(code) >= 0;
+        const seats = Array.isArray(doc.seats) ? doc.seats : [];
+        const joining = seats.some(function (x) { return x && x.id && String(x.id).toUpperCase().indexOf(code) >= 0; });
+        const freeSeat = Array.isArray(cur.json.seats) ? cur.json.seats.some(function (x) { return !x; }) : true;
+        if (!isMember && !(joining && freeSeat && !cur.json.started)) return { status: 403, json: { error: 'not-a-member' } };
+        if (!isMember) members.push(code);
+        doc.members = members;
+        doc.owner = cur.json.owner || (cur.json.host && cur.json.host.id) || code;
+      } else {
+        doc.owner = code;
+        doc.members = [code];
+      }
       const r = await roomReq(ns, 'room-' + code, 'POST', doc);
       return { status: r.status, json: { ok: r.status === 200 } };
     }
@@ -341,6 +352,10 @@ async function handle(path, body, req) {
       const seat = Number(body.seat);
       const act = body.act;
       if (!(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') return { status: 400, json: { error: 'bad-act' } };
+      const rg = await roomReq(ns, 'room-' + code, 'GET');
+      if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
+      const mem = Array.isArray(rg.json.members) ? rg.json.members : [];
+      if (mem.indexOf(code) < 0) return { status: 403, json: { error: 'not-a-member' } };
       /* الترتيب المضمون: كل غرفة عندها Durable Object واحد بيوزّع الأرقام لوحده */
       if (env && env.ROOM_SEQ) {
         try {
@@ -361,7 +376,10 @@ async function handle(path, body, req) {
       return await appendRoom(ns, code, seat, act);
     }
     if (which === 'del') {
-      const r = await roomReq(ns, 'room-' + code, 'DELETE');
+      const rg = await roomReq(ns, 'room-' + code, 'GET');
+      if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
+      if (rg.json.owner && rg.json.owner !== code) return { status: 403, json: { error: 'not-owner' } };
+      await roomReq(ns, 'room-' + code, 'DELETE');
       return { status: 200, json: { ok: true } };
     }
     return { status: 404, json: { error: 'not-found' } };
@@ -381,10 +399,8 @@ async function handle(path, body, req) {
 
   if (path === '/me') {
     /* only the caller's own card, and never wallet fields */
+    /* العميل يعدّل الاسم بس — النقط والمستوى والفوز بيتحسبوا على السيرفر */
     if (body.name != null) me.name = cleanName(body.name, 14) || me.name;
-    if (body.lvl != null) me.lvl = num(body.lvl, 1, 9999, me.lvl);
-    if (body.pts != null) me.pts = num(body.pts, 0, 1e9, me.pts);
-    if (body.wins != null) me.wins = num(body.wins, 0, 1e6, me.wins);
     await putPlayer(me);
     return { status: 200, json: { me: publicCard(me) } };
   }
@@ -404,7 +420,7 @@ async function handle(path, body, req) {
   }
 
   if (path === '/friend/request') {
-    if (!rate('req:' + code, 20, 3600000)) return { status: 429, json: { error: 'too-many-requests' } };
+    if (!(await rateDb('rq:' + code, 20, 3600000))) return { status: 429, json: { error: 'too-many-requests' } };
     const to = clean(body.to, 32).toUpperCase();
     const idem = clean(body.idem, 64);
     if (!CODE_RE.test(to)) return { status: 400, json: { error: 'bad-code' } };
@@ -565,8 +581,11 @@ export default {
       }
     }
     const url = new URL(request.url);
+    const origin = request.headers.get('origin') || '';
+    const ALLOWED = ['https://fliptherule.github.io', 'http://127.0.0.1:8787', 'http://localhost:8787'];
     const cors = {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': ALLOWED.indexOf(origin) >= 0 ? origin : 'https://fliptherule.github.io',
+      'Vary': 'Origin',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
     };
