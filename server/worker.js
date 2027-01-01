@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.250000';
+const BUILD = '2027.01.01.251000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -345,6 +345,16 @@ async function handleOf(code) {
   try { const p = await getPlayer(c); if (p && p.handle) return p.handle; } catch (e) {}
   return c;
 }
+function nextSeatOf(d) {
+  if (Array.isArray(d.seats) && d.seats.length) {
+    for (let i = 0; i < d.seats.length; i++) if (!d.seats[i]) return i;
+    return -1;
+  }
+  if (d.host && !d.guest) return 1;
+  if (!d.host) return 0;
+  return -1;
+}
+
 function seatOfCode(d, code) {
   const eq = function (x) { return String((x && (x.id || x)) || '').toUpperCase() === String(code).toUpperCase(); };
   if (Array.isArray(d.seats) && d.seats.length) {
@@ -1290,7 +1300,7 @@ document.getElementById('go').onclick=function(){
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
       const proj = { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc,
         seed: openJoin ? undefined : d.seed, invite: d.invite, lvl: d.lvl, created: d.created, exp: d.exp,
-        you: { seat: mySeat >= 0 ? mySeat : (Array.isArray(seats) ? seats.length : 1), host: false } };
+        you: { seat: mySeat >= 0 ? mySeat : nextSeatOf(d), host: false } };
       return { status: 200, json: (readHandles ? await roomPublic(proj) : proj) };
     }
     if (which === 'put' || which === 'create') {
