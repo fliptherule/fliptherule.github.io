@@ -177,6 +177,15 @@ function ensureMatchSchema() {
   return matchSchema;
 }
 
+let ticketSchema = null;
+function ensureTicketSchema() {
+  if (!ticketSchema) {
+    ticketSchema = q('CREATE TABLE IF NOT EXISTS tickets (tid TEXT PRIMARY KEY, code TEXT NOT NULL, g TEXT NOT NULL, ts INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)', [])
+      .catch(function (e) { ticketSchema = null; throw e; });
+  }
+  return ticketSchema;
+}
+
 let rateSchema = null;
 function ensureRateSchema() {
   if (!rateSchema) {
@@ -423,6 +432,49 @@ async function handle(path, body, req) {
       }
       return await appendRoom(ns, rc, seat, act);
     }
+  /* ---------------- نقلة موثقة: السيرفر بيتحقق وبيحسب النتيجة بنفسه ---------------- */
+  if (path === '/room/move') {
+    const ns = clean(body.ns, 10) || 'hub';
+    const rc = clean(body.code, 12).toUpperCase();
+    if (!ROOM_NS[ns] || !ROOM_CODE.test(rc)) return { status: 400, json: { error: 'bad-code' } };
+    const g = clean(body.g, 16);
+    const i = Number(body.i);
+    return await withRoomLock(ns + ':' + rc, async function () {
+      const r = await roomReq(ns, 'room-' + rc, 'GET');
+      if (r.status !== 200 || !r.json) return { status: 404, json: { error: 'no-room' } };
+      const doc = r.json;
+      if (doc.g !== g) return { status: 400, json: { error: 'bad-game' } };
+      const members = Array.isArray(doc.members) ? doc.members : [];
+      if (members.indexOf(code) < 0) return { status: 403, json: { error: 'not-a-member' } };
+      if (doc.res) return { status: 409, json: { error: 'over' } };
+      const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
+      const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
+      const mine = code === hostId ? 'X' : (code === guestId ? 'O' : '');
+      if (!mine) return { status: 403, json: { error: 'not-a-player' } };
+      if (doc.turn && doc.turn !== mine) return { status: 409, json: { error: 'not-your-turn' } };
+      doc.moves = Array.isArray(doc.moves) ? doc.moves : [];
+      if (!(i >= 0 && i <= 8) || i !== Math.floor(i)) return { status: 400, json: { error: 'bad-cell' } };
+      for (let k = 0; k < doc.moves.length; k++) if (Number(doc.moves[k].i) === i) return { status: 409, json: { error: 'taken' } };
+      doc.moves.push({ i: i, p: mine });
+      const bd = ['', '', '', '', '', '', '', '', ''];
+      doc.moves.forEach(function (m) { bd[Number(m.i)] = m.p; });
+      const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+      let res = null;
+      for (let k = 0; k < lines.length; k++) {
+        const a1 = lines[k][0], a2 = lines[k][1], a3 = lines[k][2];
+        if (bd[a1] && bd[a1] === bd[a2] && bd[a1] === bd[a3]) res = bd[a1];
+      }
+      if (!res && bd.every(function (v) { return !!v; })) res = 'D';
+      if (res) doc.res = res; else doc.turn = mine === 'X' ? 'O' : 'X';
+      doc.seq = (Number(doc.seq) || 0) + 1;
+      const raw = JSON.stringify(doc);
+      if (raw.length > 60000) return { status: 413, json: { error: 'doc-too-big' } };
+      const w = await roomReq(ns, 'room-' + rc, 'POST', doc);
+      if (w.status !== 200) return { status: 502, json: { error: 'write-failed' } };
+      return { status: 200, json: { ok: true, n: doc.moves.length, res: doc.res || null, turn: doc.turn || null } };
+    });
+  }
+
     if (which === 'del') {
       const rg = await roomReq(ns, 'room-' + rc, 'GET');
       if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
@@ -464,43 +516,99 @@ async function handle(path, body, req) {
     return { status: 200, json: { me: selfCard(me) } };
   }
 
-  /* ---------------- نتيجة ماتش: المكافأة بتتحسب هنا بس ---------------- */
-  if (path === '/match') {
-    const mid = clean(body.mid, 48);
+  /* ---------------- التذاكر: للعب الفردي وغير الموثق ---------------- */
+  if (path === '/match/ticket') {
+    const g = clean(body.g, 16);
+    if (!g) return { status: 400, json: { error: 'bad-game' } };
+    if (!(await rateDb('tk:' + code, 40, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    try {
+      await ensureTicketSchema();
+      const tid = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      await q('INSERT INTO tickets(tid,code,g,ts,used) VALUES(?,?,?,?,0)', [tid, code, g, Date.now()]);
+      return { status: 200, json: { tid: tid, ttl: 900000 } };
+    } catch (e) {
+      console.error('ticket failed', String((e && e.message) || e));
+      return { status: 503, json: { error: 'store-down' } };
+    }
+  }
+
+  /* ---------------- نتيجة ماتش فردي: بتذكرة صالحة، مرة واحدة، ومكافأة أقل ---------------- */
+  if (path === '/match' || path === '/match/finish') {
+    const tid = clean(body.tid, 48);
     const gid = clean(body.g, 16);
-    if (!mid || mid.length < 6 || !gid) return { status: 400, json: { error: 'bad-match' } };
+    if (!tid || !gid) return { status: 403, json: { error: 'need-ticket' } };
     if (!(await rateDb('m:' + code, 120, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     try {
-      await ensureMatchSchema();
-      const seen = await q('SELECT pts, coins, xp FROM matches WHERE code=? AND mid=?', [code, mid]);
-      if (seen.length) {
-        return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: Number(seen[0].pts) || 0, coins: Number(seen[0].coins) || 0, xp: Number(seen[0].xp) || 0 } } };
+      await ensureTicketSchema();
+      /* الاستهلاك ذرّي: نفس التذكرة ما تتصرفش مرتين */
+      const claimed = await q('UPDATE tickets SET used=1 WHERE tid=? AND code=? AND g=? AND used=0 AND ts>=? RETURNING ts',
+        [tid, code, gid, Date.now() - 900000]);
+      if (!claimed.length) return { status: 403, json: { error: 'bad-ticket' } };
+      const startedAt = Number(claimed[0].ts) || 0;
+      const tooFast = (Date.now() - startedAt) < 5000;
+      const cnt = await q('SELECT COUNT(*) AS n FROM matches WHERE code=? AND ts>=?', [code, Date.now() - 86400000]);
+      const last24 = Number(cnt[0] && cnt[0].n) || 0;
+      if (last24 >= 300 || tooFast) {
+        return { status: 200, json: { ok: true, counted: false, reason: tooFast ? 'too-fast' : 'daily-cap', me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
       }
-      return await withRoomLock('p:' + code, async function () {
-        const again = await q('SELECT pts, coins, xp FROM matches WHERE code=? AND mid=?', [code, mid]);
-        if (again.length) {
-          return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: Number(again[0].pts) || 0, coins: Number(again[0].coins) || 0, xp: Number(again[0].xp) || 0 } } };
-        }
-        const cnt = await q('SELECT COUNT(*) AS n FROM matches WHERE code=? AND ts>=?', [code, Date.now() - 86400000]);
-        const last24 = Number(cnt[0] && cnt[0].n) || 0;
-        if (last24 >= 300) return { status: 200, json: { capped: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
-        const win = body.win === true;
-        const rw = win ? { pts: 30, coins: 15, xp: 40 } : { pts: 5, coins: 5, xp: 10 };
-        const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
-          [code, mid, Date.now(), rw.pts, rw.coins, rw.xp]);
-        if (!ins.length) return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
-        const fresh = (await getPlayer(code)) || me;
-        fresh.pts = (Number(fresh.pts) || 0) + rw.pts;
-        fresh.wins = (Number(fresh.wins) || 0) + (win ? 1 : 0);
-        fresh.xp = (Number(fresh.xp) || 0) + rw.xp;
-        fresh.coins = (Number(fresh.coins) || 0) + rw.coins;
-        fresh.lvl = 1 + Math.floor(fresh.xp / 100);
-        await putPlayer(fresh);
-        me.pts = fresh.pts; me.wins = fresh.wins; me.xp = fresh.xp; me.coins = fresh.coins; me.lvl = fresh.lvl;
-        return { status: 200, json: { ok: true, me: selfCard(fresh), award: rw } };
-      });
+      const win = body.win === true;
+      const rw = win ? { pts: 10, coins: 5, xp: 15 } : { pts: 2, coins: 2, xp: 5 };
+      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
+        [code, 't:' + tid, Date.now(), rw.pts, rw.coins, rw.xp]);
+      if (!ins.length) return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
+      const fresh = (await getPlayer(code)) || me;
+      fresh.pts = (Number(fresh.pts) || 0) + rw.pts;
+      fresh.wins = (Number(fresh.wins) || 0) + (win ? 1 : 0);
+      fresh.xp = (Number(fresh.xp) || 0) + rw.xp;
+      fresh.coins = (Number(fresh.coins) || 0) + rw.coins;
+      fresh.lvl = 1 + Math.floor(fresh.xp / 100);
+      await putPlayer(fresh);
+      return { status: 200, json: { ok: true, counted: true, verified: false, me: selfCard(fresh), award: rw } };
     } catch (e) {
       console.error('match failed', String((e && e.message) || e));
+      return { status: 503, json: { error: 'store-down' } };
+    }
+  }
+
+  /* ---------------- نتيجة موثقة: السيرفر يستنتجها من حالة الغرفة ---------------- */
+  if (path === '/match/room') {
+    const ns = clean(body.ns, 10) || 'hub';
+    const rc = clean(body.room, 12).toUpperCase();
+    if (!ROOM_NS[ns] || !ROOM_CODE.test(rc)) return { status: 400, json: { error: 'bad-code' } };
+    if (!(await rateDb('mr:' + code, 60, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    try {
+      const r = await roomReq(ns, 'room-' + rc, 'GET');
+      if (r.status !== 200 || !r.json) return { status: 404, json: { error: 'no-room' } };
+      const doc = r.json;
+      const members = Array.isArray(doc.members) ? doc.members : [];
+      if (members.indexOf(code) < 0) return { status: 403, json: { error: 'not-a-member' } };
+      const hostId = doc.host && doc.host.id ? String(doc.host.id).toUpperCase() : '';
+      const guestId = doc.guest && doc.guest.id ? String(doc.guest.id).toUpperCase() : '';
+      if (!doc.res) return { status: 409, json: { error: 'not-finished' } };
+      let winner = '';
+      if (doc.g === 'ttt') {
+        if (doc.res === 'X') winner = hostId;
+        else if (doc.res === 'O') winner = guestId;
+      } else {
+        return { status: 501, json: { error: 'not-verified-game' } };
+      }
+      const iWin = winner === code;
+      const draw = !winner;
+      await ensureMatchSchema();
+      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
+        [code, 'r:' + ns + ':' + rc, Date.now(), iWin ? 30 : (draw ? 10 : 5), iWin ? 15 : (draw ? 5 : 5), iWin ? 40 : (draw ? 15 : 10)]);
+      if (!ins.length) return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
+      const fresh = (await getPlayer(code)) || me;
+      const add = iWin ? { pts: 30, coins: 15, xp: 40 } : (draw ? { pts: 10, coins: 5, xp: 15 } : { pts: 5, coins: 5, xp: 10 });
+      fresh.pts = (Number(fresh.pts) || 0) + add.pts;
+      fresh.wins = (Number(fresh.wins) || 0) + (iWin ? 1 : 0);
+      fresh.xp = (Number(fresh.xp) || 0) + add.xp;
+      fresh.coins = (Number(fresh.coins) || 0) + add.coins;
+      fresh.lvl = 1 + Math.floor(fresh.xp / 100);
+      await putPlayer(fresh);
+      return { status: 200, json: { ok: true, verified: true, win: iWin, draw: draw, me: selfCard(fresh), award: add } };
+    } catch (e) {
+      console.error('match/room failed', String((e && e.message) || e));
       return { status: 503, json: { error: 'store-down' } };
     }
   }
@@ -636,6 +744,11 @@ async function handle(path, body, req) {
     const room = clean(body.room, 16).toUpperCase();
     const g = clean(body.g, 16) || 'quiz';
     if (!CODE_RE.test(to) || !room) return { status: 400, json: { error: 'bad-input' } };
+    if (!(await rateDb('inv:' + code, 20, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    if ((me.blocked || []).indexOf(to) >= 0) return { status: 403, json: { error: 'blocked' } };
+    let target = null;
+    try { target = await getPlayer(to); } catch (e) { target = null; }
+    if (target && Array.isArray(target.blocked) && target.blocked.indexOf(code) >= 0) return { status: 403, json: { error: 'blocked' } };
     if (me.friends.indexOf(to) < 0) return { status: 403, json: { error: 'not-a-friend' } };
     const box = await getInbox(to);
     box.items.push({ id: 'inv-' + code + '-' + room, k: 'inv', from: publicCard(me), at: Date.now(), room: room, g: g });
