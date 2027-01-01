@@ -275,7 +275,8 @@ PlayBox.register({
       var R = roomApi();
       if (!R) return;
       online = true; appliedN = 0;
-      mySeat = (L.doc.host && L.doc.host.id === R.me.id) ? 'X' : 'O';
+      var srvSeat = (L.doc.you && typeof L.doc.you.seat === 'number') ? L.doc.you.seat : -1;
+      mySeat = srvSeat >= 0 ? (srvSeat === 0 ? 'X' : 'O') : ((L.doc.host && L.doc.host.id === R.me.id) ? 'X' : 'O');
       room = { code: L.code, ns: 'hub', doc: L.doc };
       if (mySeat === 'O' && !L.doc.guest) {
         L.doc.guest = { id: R.me.id, name: R.me.name };
