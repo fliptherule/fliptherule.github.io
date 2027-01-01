@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0719';
-  var BUILT_AT = '2027-01-01 07:19';
+  var BUILD = 'v2027.01.01.0722';
+  var BUILT_AT = '2027-01-01 07:22';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -653,10 +653,11 @@
     toast(txt);
   }
 
-  /* ---------------- أصدقاء: بطاقات وطلبات على نفس التخزين المجاني ---------------- */
-  var FRIEND_NS = 'friends';
+  /* ---------------- أصدقاء عبر السيرفر الوسيط (المفتاح عند السيرفر بس) ---------------- */
+  var API = 'https://mantle-key.onrender.com';
   var friendOpen = null;
   var socialLoaded = false;
+  var apiBusyMsg = '';
 
   function myCode() { return String(state.player.id || '').toUpperCase(); }
   function totalPts() {
@@ -664,19 +665,66 @@
     for (var k in state.bests) if (state.bests.hasOwnProperty(k)) sum += (state.bests[k].v || 0);
     return Math.round(sum);
   }
-  function myCard() {
-    return { code: myCode(), name: state.player.name, lvl: level(), pts: totalPts(), wins: totalWins(), updated: Date.now(), v: 1 };
+
+  /* نداء واحد للسيرفر: مهلة + إعادة محاولة + رسالة تشغيل الخدمة */
+  function apiCall(path, body, tries) {
+    tries = tries || 0;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
+    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) };
+    if (ctrl) opts.signal = ctrl.signal;
+    if (state.token && path !== '/session') opts.headers.Authorization = 'Bearer ' + state.token;
+    return fetch(API + path, opts).then(function (r) {
+      clearTimeout(to);
+      return r.json().then(function (j) { return { status: r.status, json: j }; }).catch(function () { return { status: r.status, json: {} }; });
+    }).catch(function () {
+      clearTimeout(to);
+      return { status: 0, json: {} };
+    }).then(function (res) {
+      if (res.status === 0 || res.status === 502 || res.status === 503 || res.status === 504) {
+        if (tries < 3) {
+          apiBusyMsg = 'جاري تشغيل الخدمة…';
+          paintApiNote();
+          return new Promise(function (r) { setTimeout(r, 2500 * (tries + 1)); }).then(function () { return apiCall(path, body, tries + 1); });
+        }
+      }
+      apiBusyMsg = '';
+      paintApiNote();
+      return res;
+    });
   }
+  function paintApiNote() {
+    var el = document.getElementById('apiNote');
+    if (el) { el.hidden = !apiBusyMsg; el.textContent = apiBusyMsg; }
+  }
+  function ensureSession() {
+    if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
+    return apiCall('/session', { code: myCode(), name: state.player.name }).then(function (res) {
+      if (res.status === 200 && res.json.token) {
+        state.token = res.json.token; state.tokenFor = myCode(); save();
+        return true;
+      }
+      return false;
+    });
+  }
+  function withSession(path, body) {
+    return ensureSession().then(function (ok) {
+      if (!ok) return { status: 0, json: {} };
+      return apiCall(path, body).then(function (res) {
+        if (res.status === 401) { state.token = ''; save(); return ensureSession().then(function (ok2) { return ok2 ? apiCall(path, body) : res; }); }
+        return res;
+      });
+    });
+  }
+
   function publishCard(force) {
     if (!navigator.onLine) return;
     var now = Date.now();
     if (!force && state.lastPub && now - state.lastPub < 10 * 60 * 1000) return;
-    state.lastPub = now;
-    save();
-    roomPut('player-' + myCode(), myCard(), FRIEND_NS);
+    state.lastPub = now; save();
+    withSession('/me', { name: state.player.name, lvl: level(), pts: totalPts(), wins: totalWins() });
   }
 
-  /* الصورة المتولدة من الاسم — قابلة للتبديل بصورة حقيقية بعدين */
   function avaFor(name) {
     var n = String(name || '?').trim();
     var ch = n ? n[0] : '?';
@@ -685,10 +733,9 @@
     for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 997;
     return '<span class="fava" style="background:' + pal[h % pal.length] + '">' + ch + '</span>';
   }
-  /* حالة الاتصال: مفيش presence حي — بنعرض آخر مرة صاحبك نشر فيها */
   function seenText(ts) {
     if (!ts) return 'لسه مفيش تحديث';
-    return 'آخر تحديث من صاحبي: ' + relTime(ts);
+    return 'آخر ظهور: ' + relTime(ts);
   }
 
   function friendFind(code) {
@@ -697,97 +744,75 @@
     return -1;
   }
   function isBlocked(code) { return (state.social.blocked || []).indexOf(code) >= 0; }
-  function friendUpsert(card) {
-    state.social.friends = state.social.friends || [];
-    if (isBlocked(card.code)) return;
-    var i = friendFind(card.code);
-    var row = { code: card.code, name: card.name || 'لاعب', lvl: card.lvl || 1, pts: card.pts || 0, wins: card.wins || 0, at: Date.now(), seen: card.updated || 0 };
-    if (i >= 0) state.social.friends[i] = row; else state.social.friends.push(row);
-    save();
-  }
 
-  function inboxDoc(code) { return 'inbox-' + code; }
-  function inboxGet(code) {
-    return roomGet(inboxDoc(code), FRIEND_NS).then(function (d) {
-      return (d && Array.isArray(d.items)) ? d : { to: code, items: [] };
-    });
-  }
-  function inboxPush(code, item) {
-    return inboxGet(code).then(function (d) {
-      d.items = d.items.concat([item]).slice(-30);
-      d.updated = Date.now();
-      return roomPut(inboxDoc(code), d, FRIEND_NS);
-    });
-  }
-  function inboxRewrite(code, items) {
-    return roomPut(inboxDoc(code), { to: code, items: items.slice(-30), updated: Date.now() }, FRIEND_NS);
-  }
-
-  /* قراءة صندوقي: طلبات + دعوات + قبولات */
   function loadSocial() {
     if (!navigator.onLine) { socialLoaded = true; return Promise.resolve(false); }
-    return inboxGet(myCode()).then(function (doc) {
-      var keep = [], accs = [];
-      (doc.items || []).forEach(function (it) {
-        if (!it || !it.from) return;
-        if (isBlocked(it.from.code)) return;
-        if (it.k === 'acc') { accs.push(it); return; }
-        keep.push(it);
-      });
-      // قبولات وصلت: بنضيف الصاحب على طول
-      accs.forEach(function (it) {
-        if (friendFind(it.from.code) < 0) {
-          friendUpsert({ code: it.from.code, name: it.from.name, lvl: it.from.lvl, pts: it.from.pts, wins: it.from.wins, updated: it.at });
-        }
-      });
-      var reqs = keep.filter(function (it) { return it.k === 'req'; });
-      var invs = keep.filter(function (it) { return it.k === 'inv'; });
-      state.social.inReq = reqs.slice(-20);
-      state.social.invites = invs.slice(-10);
-      save();
-      if (accs.length) inboxRewrite(myCode(), keep);
+    return withSession('/friends', {}).then(function (res) {
+      if (res.status === 200 && res.json.friends) {
+        state.social.friends = res.json.friends.map(function (c) {
+          return { code: c.code, name: c.name, lvl: c.lvl, pts: c.pts, wins: c.wins, seen: c.updated };
+        });
+        save();
+      }
+      return withSession('/inbox', {});
+    }).then(function (res) {
+      if (res && res.status === 200 && res.json.items) {
+        var items = res.json.items.filter(function (it) { return it && it.from; });
+        state.social.inReq = items.filter(function (it) { return it.k === 'req'; });
+        state.social.invites = items.filter(function (it) { return it.k === 'inv'; });
+        save();
+      }
       socialLoaded = true;
       return true;
-    }).catch(function () { socialLoaded = true; return false; });
+    });
   }
 
-  /* إرسال طلب صداقة */
   function sendRequest(code) {
     code = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (code.length < 4) return Promise.resolve({ ok: false, msg: 'الكود قصير — لازم ٤ حروف أو أرقام على الأقل' });
     if (code === myCode()) return Promise.resolve({ ok: false, msg: 'ده كودك إنت — ابعت الكود لصاحبك وهو يبعتهولك' });
-    if (isBlocked(code)) return Promise.resolve({ ok: false, msg: 'الكود ده محظور عندك — شيل الحظر الأول' });
     if (friendFind(code) >= 0) return Promise.resolve({ ok: false, msg: 'ده صاحبك بالفعل' });
-    return roomGet('player-' + code, FRIEND_NS).then(function (card) {
-      if (!card || !card.code) return { ok: false, msg: 'مفيش حد بالكود ده. اتأكد إن صاحبك فتح التطبيق وهو متصل بالنت مرة واحدة على الأقل' };
-      return inboxPush(code, { k: 'req', from: myCard(), at: Date.now() }).then(function (ok) {
-        if (!ok) return { ok: false, msg: 'الطلب مش راح — اتأكد من النت وجرب تاني' };
-        state.social.out = state.social.out || [];
-        if (state.social.out.indexOf(code) < 0) state.social.out.push(code);
-        save();
-        return { ok: true, name: card.name };
-      });
+    var idem = myCode() + '-' + code + '-' + Date.now();
+    return withSession('/friend/request', { to: code, idem: idem }).then(function (res) {
+      var j = res.json || {};
+      if (res.status === 200 && j.ok) return { ok: true, name: j.name, dup: j.duplicate };
+      var map = {
+        'no-player': 'مفيش حد بالكود ده. اتأكد إن صاحبك فتح التطبيق وهو متصل بالنت مرة واحدة على الأقل',
+        'already-friends': 'ده صاحبك بالفعل',
+        'blocked': 'الكود ده محظور عندك — شيل الحظر الأول',
+        'refused': 'مش قادر أبعت الطلب لصاحبك',
+        'self': 'ده كودك إنت',
+        'too-many-requests': 'بعتّ طلبات كتير دلوقتي — استنى شوية وجرب تاني',
+        'slow-down': 'الخدمة مشغولة شوية — استنى ثانية وجرب تاني',
+        'bad-code': 'الكود مش صحيح'
+      };
+      return { ok: false, msg: map[j.error] || 'الطلب مش راح — اتأكد من النت وجرب تاني' };
     });
   }
 
   function acceptRequest(item) {
-    friendUpsert({ code: item.from.code, name: item.from.name, lvl: item.from.lvl, pts: item.from.pts, wins: item.from.wins, updated: item.at });
-    var rest = (state.social.inReq || []).filter(function (x) { return !(x.from && x.from.code === item.from.code); });
-    state.social.inReq = rest; save();
-    return inboxPush(item.from.code, { k: 'acc', from: myCard(), at: Date.now() });
+    return withSession('/friend/accept', { from: item.from.code }).then(function (res) {
+      if (res.status === 200 && res.json.ok) {
+        state.social.inReq = (state.social.inReq || []).filter(function (x) { return x.from.code !== item.from.code; });
+        save();
+        return true;
+      }
+      return false;
+    });
   }
   function rejectRequest(item) {
-    state.social.inReq = (state.social.inReq || []).filter(function (x) { return !(x.from && x.from.code === item.from.code); });
-    save();
-    return Promise.resolve(true);
+    return withSession('/friend/reject', { from: item.from.code }).then(function (res) {
+      state.social.inReq = (state.social.inReq || []).filter(function (x) { return x.from.code !== item.from.code; });
+      save();
+      return res.status === 200;
+    });
   }
 
-  /* دعوة صاحبك للعب: غرفة + دعوة في صندوقه */
   function inviteFriend(code) {
     return makeChallenge('quiz').then(function (r) {
       if (!r.ok) return r;
-      return inboxPush(code, { k: 'inv', from: myCard(), at: Date.now(), room: r.code, g: 'quiz' }).then(function (ok) {
-        return { ok: true, code: r.code, link: r.link, sent: ok };
+      return withSession('/friend/invite', { to: code, room: r.code, g: 'quiz' }).then(function (res) {
+        return { ok: true, code: r.code, link: r.link, sent: res.status === 200 && res.json.ok };
       });
     });
   }
@@ -795,31 +820,30 @@
   function blockFriend(code) {
     state.social.blocked = state.social.blocked || [];
     if (state.social.blocked.indexOf(code) < 0) state.social.blocked.push(code);
-    var i = friendFind(code);
-    if (i >= 0) state.social.friends.splice(i, 1);
-    state.social.inReq = (state.social.inReq || []).filter(function (x) { return !(x.from && x.from.code === code); });
-    state.social.invites = (state.social.invites || []).filter(function (x) { return !(x.from && x.from.code === code); });
+    state.social.friends = (state.social.friends || []).filter(function (f) { return f.code !== code; });
     if (friendOpen === code) friendOpen = null;
     save();
+    return withSession('/friend/block', { code: code });
   }
   function unblock(code) {
     state.social.blocked = (state.social.blocked || []).filter(function (c) { return c !== code; });
     save();
+    return withSession('/friend/unblock', { code: code });
+  }
+  function removeFriend(code) {
+    state.social.friends = (state.social.friends || []).filter(function (f) { return f.code !== code; });
+    if (friendOpen === code) friendOpen = null;
+    save();
+    return withSession('/friend/remove', { code: code });
   }
 
   function refreshFriends() {
-    var list = state.social.friends || [];
-    var n = 0;
-    return Promise.all(list.map(function (f) {
-      return roomGet('player-' + f.code, FRIEND_NS).then(function (card) {
-        if (card && card.code) { friendUpsert(card); n++; }
-      });
-    })).then(function () { return loadSocial(); }).then(function () { return n; });
+    return loadSocial().then(function () { return (state.social.friends || []).length; });
   }
 
   function friendRow(f) {
     return '<div class="frow">' + avaFor(f.name) +
-      '<span class="fi"><b>' + f.name + '</b><span>' + seenText(f.seen || f.at) + '</span></span>' +
+      '<span class="fi"><b>' + f.name + '</b><span>' + seenText(f.seen) + '</span></span>' +
       '<button class="ok" data-finv="' + f.code + '">دعوة</button>' +
       '<button class="ok" data-fprof="' + f.code + '">ملف</button></div>';
   }
@@ -831,17 +855,17 @@
     var f = state.social.friends[i];
     return '<div class="chcard" style="padding:12px 14px;margin-top:8px">' +
       '<div style="display:flex;align-items:center;gap:10px">' + avaFor(f.name) +
-        '<div><b style="font-size:15px">' + f.name + '</b><div style="font-size:11.5px;color:var(--muted)">' + f.code + '</div></div>' +
+        '<div><b style="font-size:15px">' + f.name + '</b><div style="font-size:11.5px;color:var(--muted);direction:ltr">' + f.code + '</div></div>' +
       '</div>' +
       '<div class="kpis" style="margin-top:10px">' +
         '<div class="kpi"><b>Lv.' + f.lvl + '</b><small>المستوى</small></div>' +
         '<div class="kpi"><b>' + f.pts + '</b><small>نقطة</small></div>' +
         '<div class="kpi"><b>' + (f.wins || 0) + '</b><small>فوز</small></div>' +
       '</div>' +
-      '<div style="font-size:11.5px;color:var(--muted);margin-top:8px">' + seenText(f.seen || f.at) + ' — الأرقام دي اللي صاحبك نشرها من جهازه، مش قراءة لحظية.</div>' +
+      '<div style="font-size:11.5px;color:var(--muted);margin-top:8px">' + seenText(f.seen) + ' — الأرقام دي اللي صاحبك نشره من جهازه، مش قراءة لحظية.</div>' +
       '<div style="display:flex;gap:8px;margin-top:10px">' +
         '<button class="btn ghost" data-fblock="' + f.code + '" style="flex:1">حظر</button>' +
-        '<button class="btn ghost" data-fdel="' + f.code + '" style="flex:1">إزالة من الأصدقاء</button>' +
+        '<button class="btn ghost" data-fdel="' + f.code + '" style="flex:1">إزالة</button>' +
         '<button class="btn ghost" id="fclose" style="flex:0 0 auto">إغلاق</button>' +
       '</div></div>';
   }
@@ -878,7 +902,7 @@
   function privacyHTML() {
     var b = state.social.blocked || [];
     return '<div class="sec"><h2>الخصوصية والأمان</h2></div>' +
-      '<div class="srvnote">الحظر بيتم على جهازك إنت بس — صاحبك مش هيعرف إنه محظور، ولو عنده كودك ممكن يبعتلك طلب تاني. إزالة صاحب بتشيله من قائمتك عندك بس.</div>' +
+      '<div class="srvnote">الحظر بيتم على حسابك عند السيرفر — بيوقف أي طلبات جديدة من الشخص ده، وصاحبك مش بيوصله إشعار إنه محظور.</div>' +
       (b.length
         ? b.map(function (c) { return '<div class="frow"><span class="fic">⛔</span><span class="fi"><b>' + c + '</b><span>محظور عندك</span></span><button class="ok" data-funblock="' + c + '">شيل الحظر</button></div>'; }).join('')
         : '<div class="empty">مفيش حد محظور.</div>');
@@ -886,7 +910,8 @@
 
   function screenFriends() {
     var html = '<style>.fava{width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;flex:0 0 34px}</style>' +
-      '<h1 class="screen-title">لعب جماعي</h1>';
+      '<h1 class="screen-title">لعب جماعي</h1>' +
+      '<div id="apiNote" hidden class="srvnote" style="color:#FFC24D"></div>';
 
     if (roomLoading) {
       html += '<div class="chcard"><div class="chk">تحدي صاحبك</div><h3>بجيب الغرفة…</h3></div>';
@@ -1061,8 +1086,7 @@
     view.querySelectorAll('[data-fdel]').forEach(function (b) {
       b.addEventListener('click', function () {
         var code = b.getAttribute('data-fdel');
-        var i = friendFind(code);
-        if (i >= 0) { state.social.friends.splice(i, 1); save(); friendOpen = null; render('friends'); }
+        removeFriend(code).then(function () { toast('اتشال من أصدقائك'); render('friends'); });
       });
     });
     view.querySelectorAll('[data-funblock]').forEach(function (b) {
