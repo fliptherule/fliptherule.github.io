@@ -840,7 +840,7 @@ async function handle(path, body, req) {
       return { status: 403, json: { error: 'bad-recovery' } };
     }
     const salt = randB64(16);
-    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 120000), iter: 120000 };
+    rp.pin = { salt: salt, hash: await hashPin(pin, salt, 20000), iter: 20000 };
     rp.rec = null;
     rp.tv = (Number(rp.tv) || 0) + 1;
     await putPlayer(rp);
@@ -1142,10 +1142,10 @@ async function handle(path, body, req) {
     const pin = String(body.pin || '');
     if (!/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-pin-format' } };
     const salt = randB64(16);
-    me.pin = { salt: salt, hash: await hashPin(pin, salt, 120000), iter: 120000 };
+    me.pin = { salt: salt, hash: await hashPin(pin, salt, 20000), iter: 20000 };
     const rec = randCode(12);
     const rsalt = randB64(16);
-    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 120000), iter: 120000 };
+    me.rec = { salt: rsalt, hash: await hashPin(rec, rsalt, 20000), iter: 20000 };
     await putPlayer(me);
     const dvS = clean(body.dev, 80);
     if (dvS) {
