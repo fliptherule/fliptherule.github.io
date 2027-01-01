@@ -108,6 +108,15 @@ PlayBox.register({
       return d;
     }
 
+    /* عشوائية الكمبيوتر من بذرة الغرفة — نفس الحالة لازم تطلع نفس الحركة على كل جلسة */
+    var aiTick = 0;
+    function aiRnd() {
+      aiTick++;
+      var x = (((net.seed || 1) >>> 0) ^ Math.imul(aiTick, 2654435761)) >>> 0;
+      x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0;
+      return x / 4294967296;
+    }
+
     /* ---------- match / round ---------- */
     function newMatch() {
       S = {
@@ -187,7 +196,7 @@ PlayBox.register({
         S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
         render();
         var dk = seatKind(S.declarer);
-        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) { aiPush({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); return; } chooseTrump(S.declarer, su); }, 700);
+        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]);  chooseTrump(S.declarer, su); }, 700);
         return;
       }
       var n = (S.bidder + 1) % 4;
@@ -349,7 +358,7 @@ PlayBox.register({
         if (iAmDeclTeam && trumps.length >= 2 && level !== 'easy' && S.hands[0].length > 4) {
           return highest(trumps);
         }
-        if (level === 'easy') return legal[Math.floor(Math.random() * legal.length)];
+        if (level === 'easy') return legal[Math.floor(aiRnd() * legal.length)];
         // lead an ace of a side suit if available
         var ace = legal.filter(function (c) { return c.r === 14 && c.s !== S.trump; });
         if (ace.length && level === 'hard') return ace[0];
@@ -367,11 +376,11 @@ PlayBox.register({
       var canBeat = legal.filter(function (c) { return cardPower(c) > cardPower(cur); });
 
       if (partnerWinning) {
-        if (level === 'easy') return legal[Math.floor(Math.random() * legal.length)];
+        if (level === 'easy') return legal[Math.floor(aiRnd() * legal.length)];
         return lowest(legal);
       }
       if (canBeat.length) {
-        if (level === 'easy' && Math.random() < 0.35) return lowest(legal);
+        if (level === 'easy' && aiRnd() < 0.35) return lowest(legal);
         return lowest(canBeat);
       }
       return lowest(legal);
@@ -383,14 +392,14 @@ PlayBox.register({
       if (localSeat === 0) return 'me';
       var canonical = (localSeat + net.mySeat) % 4;
       var who = net.seats[canonical];
-      if (!who) return net.isHost ? 'ai' : 'wait';
+      if (!who) return 'ai';   // المقعد الفاضي كمبيوتر عند كل الجلسات، وحركته بتتحسب محليًا
       if (who.id === (window.PB_ROOM && PB_ROOM.me ? PB_ROOM.me.id : '')) return 'me';
       return 'wait';
     }
 
     function step() {
       if (over || busy || net.rebuilding) return;
-      if (net.on && net.aiWait) return;   // مستني حركة الكمبيوتر اللي اتبعتت تتطبق
+      if (net.on) return;   // في الغرفة الكمبيوتر بيتحسب مع كل إعادة بناء، مش بمؤقت
       if (S.phase === 'bid') {
         var bk = seatKind(S.bidder);
         if (bk !== 'ai') return;               // أنا أو لاعب تاني: استنى
@@ -398,7 +407,7 @@ PlayBox.register({
         setTimeout(function () {
           busy = false;
           var v = aiBid(S.bidder);
-          if (net.on) { aiPush({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v }); return; }
+          
           doBid(S.bidder, v);
         }, 650);
         return;
@@ -412,7 +421,7 @@ PlayBox.register({
         if (S.phase !== 'play' || seatKind(S.turn) !== 'ai') return;
         var c = aiPlay(S.turn);
         if (!c) return;
-        if (net.on) { aiPush({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } }); return; }
+        
         playCard(S.turn, c);
       }, level === 'hard' ? 620 : 700);
     }
@@ -783,6 +792,31 @@ PlayBox.register({
       return true;
     }
 
+    /* الكمبيوتر بيلعب فورًا على نفس الحالة — حتمي، ومش بيتسجل في السجل */
+    function aiAdvance() {
+      for (var g = 0; g < 300; g++) {
+        if (over) return;
+        if (S.phase === 'bid') {
+          if (seatKind(S.bidder) !== 'ai') return;
+          doBid(S.bidder, aiBid(S.bidder));
+          continue;
+        }
+        if (S.phase === 'trump') {
+          if (seatKind(S.declarer) !== 'ai') return;
+          chooseTrump(S.declarer, bestSuit(S.hands[S.declarer]));
+          continue;
+        }
+        if (S.phase === 'play') {
+          if (seatKind(S.turn) !== 'ai') return;
+          var c = aiPlay(S.turn);
+          if (!c) return;
+          playCard(S.turn, c);
+          continue;
+        }
+        return;
+      }
+    }
+
     function replayFrom(log) {
       var prev = JSON.parse(JSON.stringify(S));
       var prevOver = over;
@@ -790,11 +824,14 @@ PlayBox.register({
       var ok = false;
       try {
         over = false; busy = false;
+        aiTick = 0;
         newMatch();
+        aiAdvance();
         for (var i = 0; i < log.length; i++) {
           var a = log[i];
           busy = false;
           try { applyAction(a); } catch (e) { console.warn('PB tarneeb replay skip', a.k, a.n, e && e.message); }
+          aiAdvance();
         }
         ok = validState();
       } catch (e) { console.warn('PB tarneeb replay failed', e && e.message); ok = false; }
