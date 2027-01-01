@@ -766,11 +766,18 @@ PlayBox.register({
       var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
       r.act(net.code, 'tarneeb', a, 'hub').then(function (res) {
         if (!res || !res.ok) {
-          api.toast('الحركة مابعتتش — جرّب تاني');
+          /* الحركة اترفضت: الحالة المحلية بقت متقدمة عن السيرفر — لازم نعيد البناء من السجل
+             وإلا كل حركة بعد كده تترفض وتفضل الواجهة واقفة */
+          api.toast('الحركة مابعتتش — بعيد المزامنة');
+          net.rebuilding = false;
+          setTimeout(poll, 200);
           return;
         }
         setTimeout(poll, 250);
-      }).catch(function () { api.toast('الحركة مابعتتش — جرّب تاني'); });
+      }).catch(function () {
+        api.toast('مش قادر أبعت الحركة — اتأكد من النت');
+        setTimeout(poll, 600);
+      });
     }
 
     /* الكمبيوتر مابيلعبش على صورة حالة قديمة: نتأكد إن السجل مازال زي ما هو قبل ما نبعت */
