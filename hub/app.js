@@ -1587,8 +1587,8 @@
     }
     var cached = lbCache();
     if (cached && cached.rows) { drawRows(wrap, cached.rows, true); }
-    fetch(LB_URL, { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+    withSession('/board', {})
+      .then(function (res) { return (res && res.json) || {}; })
       .then(function (data) {
         var raw = (data && (data.rows || data.board || data)) || [];
         if (!Array.isArray(raw)) raw = [];
