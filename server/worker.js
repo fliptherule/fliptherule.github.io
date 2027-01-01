@@ -380,8 +380,11 @@ async function handle(path, body, req) {
         const members = Array.isArray(cur.json.members) ? cur.json.members.slice() : [];
         const isMember = members.indexOf(code) >= 0;
         const seats = Array.isArray(doc.seats) ? doc.seats : [];
-        const joining = seats.some(function (x) { return x && x.id && String(x.id).toUpperCase().indexOf(code) >= 0; });
-        const freeSeat = Array.isArray(cur.json.seats) ? cur.json.seats.some(function (x) { return !x; }) : true;
+        const seatJoin = seats.some(function (x) { return x && x.id && String(x.id).toUpperCase().indexOf(code) >= 0; });
+        /* غرف إكس-أو والدومينو بتستخدم host/guest مش مقاعد */
+        const guestJoin = !!(doc.guest && String(doc.guest.id).toUpperCase() === code);
+        const joining = seatJoin || guestJoin;
+        const freeSeat = Array.isArray(cur.json.seats) ? cur.json.seats.some(function (x) { return !x; }) : !cur.json.guest;
         const iv = clean(body.iv, 32);
         const inviteOk = !!cur.json.invite && iv === cur.json.invite;
         if (!isMember && !(joining && freeSeat && !cur.json.started && inviteOk)) return { status: 403, json: { error: 'not-a-member' } };
