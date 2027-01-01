@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []] };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -187,7 +187,7 @@ PlayBox.register({
         S.log.push(SEATS[S.declarer] + ' حكم بـ ' + S.bid);
         render();
         var dk = seatKind(S.declarer);
-        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) { pushAction({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); return; } chooseTrump(S.declarer, su); }, 700);
+        if (dk === 'ai') setTimeout(function () { var su = bestSuit(S.hands[S.declarer]); if (net.on) { net.aiWait = true; pushAction({ k: 'trump', s: (S.declarer + net.mySeat) % 4, su: su }); return; } chooseTrump(S.declarer, su); }, 700);
         return;
       }
       var n = (S.bidder + 1) % 4;
@@ -390,6 +390,7 @@ PlayBox.register({
 
     function step() {
       if (over || busy || net.rebuilding) return;
+      if (net.on && net.aiWait) return;   // مستني حركة الكمبيوتر اللي اتبعتت تتطبق
       if (S.phase === 'bid') {
         var bk = seatKind(S.bidder);
         if (bk !== 'ai') return;               // أنا أو لاعب تاني: استنى
@@ -397,7 +398,7 @@ PlayBox.register({
         setTimeout(function () {
           busy = false;
           var v = aiBid(S.bidder);
-          if (net.on) { pushAction({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v }); return; }
+          if (net.on) { net.aiWait = true; pushAction({ k: 'bid', s: (S.bidder + net.mySeat) % 4, v: v }); return; }
           doBid(S.bidder, v);
         }, 650);
         return;
@@ -410,7 +411,8 @@ PlayBox.register({
         busy = false;
         if (S.phase !== 'play' || seatKind(S.turn) !== 'ai') return;
         var c = aiPlay(S.turn);
-        if (net.on) { pushAction({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } }); return; }
+        if (!c) return;
+        if (net.on) { net.aiWait = true; pushAction({ k: 'play', s: (S.turn + net.mySeat) % 4, c: { r: c.r, s: c.s } }); return; }
         playCard(S.turn, c);
       }, level === 'hard' ? 620 : 700);
     }
@@ -771,6 +773,7 @@ PlayBox.register({
         }
       } catch (e) { console.warn('PB tarneeb rebuild failed', e && e.message); }
       net.rebuilding = false;
+      net.aiWait = false;
       render();
       step();
     }
@@ -820,7 +823,9 @@ PlayBox.register({
                   break;
                 }
               }
-              if (drift) rebuildFrom(log);
+              net.aiWait = false;
+              if (drift) { rebuildFrom(log); }
+              else { step(); }
             }
           }
         }
