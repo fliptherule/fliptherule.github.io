@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0758';
-  var BUILT_AT = '2027-01-01 07:58';
+  var BUILD = 'v2027.01.01.0815';
+  var BUILT_AT = '2027-01-01 08:15';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -670,10 +670,14 @@
   }
 
   /* نداء واحد للسيرفر: مهلة + إعادة محاولة + رسالة تشغيل الخدمة */
-  function apiCall(path, body, tries) {
+  /* نداء واحد للسيرفر: ميزانية ١٥ ثانية بالظبط، وبعدها رسالة واضحة */
+  var API_BUDGET = 15000;
+  function apiCall(path, body, tries, deadline) {
     tries = tries || 0;
+    deadline = deadline || (Date.now() + API_BUDGET);
+    var remain = Math.max(1200, deadline - Date.now());
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, remain);
     var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) };
     if (ctrl) opts.signal = ctrl.signal;
     if (state.token && path !== '/session') opts.headers.Authorization = 'Bearer ' + state.token;
@@ -684,17 +688,25 @@
       clearTimeout(to);
       return { status: 0, json: {} };
     }).then(function (res) {
-      if (res.status === 0 || res.status === 502 || res.status === 503 || res.status === 504) {
-        if (tries < 3) {
-          apiBusyMsg = 'جاري تشغيل الخدمة…';
-          paintApiNote();
-          return new Promise(function (r) { setTimeout(r, 2500 * (tries + 1)); }).then(function () { return apiCall(path, body, tries + 1); });
-        }
+      var retryable = res.status === 0 || res.status === 502 || res.status === 503 || res.status === 504;
+      if (retryable && tries < 3 && (deadline - Date.now()) > 2000) {
+        apiBusyMsg = 'جاري تشغيل الخدمة…';
+        paintApiNote();
+        return new Promise(function (r) { setTimeout(r, 1200); }).then(function () { return apiCall(path, body, tries + 1, deadline); });
       }
       apiBusyMsg = '';
       paintApiNote();
+      if (res.status === 0) netFail();
       return res;
     });
+  }
+  /* رسالة فشل الشبكة: تظهر فوراً وتختفي لوحدها بعد ٧ ثواني */
+  function netFail() {
+    var el = document.getElementById('apiNote');
+    if (el) { el.hidden = false; el.textContent = 'مش قادر أوصل للسيرفر — اتأكد من النت وجرّب تاني'; }
+    toast('مش قادر أوصل للسيرفر — جرّب تاني');
+    clearTimeout(netFail._t);
+    netFail._t = setTimeout(function () { var e2 = document.getElementById('apiNote'); if (e2 && !apiBusyMsg) e2.hidden = true; }, 7000);
   }
   function paintApiNote() {
     var el = document.getElementById('apiNote');
