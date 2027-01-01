@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.210500';
+const BUILD = '2027.01.01.220000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1071,6 +1071,15 @@ async function handle(path, body, req) {
           for (let si = 0; si < ssB.length; si++) if (ssB[si] && String(ssB[si].id).toUpperCase() === code) { seatIdx = si; break; }
         }
         if (seatIdx < 0) return { status: 403, json: { error: 'not-a-player' } };
+        /* المقاعد الفاضية بيلعبها الكمبيوتر من العميل — لازم السيرفر يسمح للعضو يبعت الحركة
+           باسم مقعد فاضي، وإلا الجولة بتقف عند أول مقعد من غير لاعب */
+        {
+          const claimB = Number(body.s);
+          if (Number.isInteger(claimB) && claimB >= 0 && claimB < 4 && claimB !== seatIdx) {
+            const occB = (Array.isArray(doc.seats) ? doc.seats : [])[claimB];
+            if (!occB) seatIdx = claimB;
+          }
+        }
         doc.log = Array.isArray(doc.log) ? doc.log : [];
         const stb = balReplay(Number(doc.seed) || 0, doc.log);
         if (!stb) return { status: 409, json: { error: 'bad-history' } };
@@ -1113,6 +1122,14 @@ async function handle(path, body, req) {
         else {
           const seatsNow2 = Array.isArray(doc.seats) ? doc.seats : [];
           for (let si = 0; si < seatsNow2.length; si++) if (seatsNow2[si] && String(seatsNow2[si].id).toUpperCase() === code) { seatIdx = si; break; }
+        }
+        /* نفس السبب: مقعد فاضي = كمبيوتر، والمحرك على السيرفر لازم يقبل الحركة باسمه */
+        {
+          const claimT = Number(body.s);
+          if (Number.isInteger(claimT) && claimT >= 0 && claimT < 4 && claimT !== seatIdx) {
+            const occT = (Array.isArray(doc.seats) ? doc.seats : [])[claimT];
+            if (!occT) seatIdx = claimT;
+          }
         }
         doc.log = Array.isArray(doc.log) ? doc.log : [];
         const stt = tarReplay(Number(doc.seed) || 0, doc.log);
