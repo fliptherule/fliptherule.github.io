@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0] };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -628,7 +628,7 @@ PlayBox.register({
       var prev = r.last ? r.last('hub') : null;
       var go = function (code, doc) {
         net.on = true; net.isHost = true; net.mySeat = 0; net.code = code; net.doc = doc;
-        net.seats = doc.seats; net.applied = 0;
+        net.seats = doc.seats; net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0];
         netEl.style.display = 'block';
         showWaiting();
         poll();
@@ -650,7 +650,7 @@ PlayBox.register({
           seed: Math.floor(Math.random() * 2000000000), started: false, actions: [], res: null,
           created: Date.now(), exp: Date.now() + 24 * 3600 * 1000, v: 1 };
         r.put(code, doc, 'hub').then(function (ok) {
-          if (!ok) { api.toast(r.busy() ? r.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
+          if (!ok) { api.toast(r.authFail() ? r.authMsg : r.busy() ? r.busyMsg : 'مش قادر أعمل غرفة — اتأكد من النت وجرب تاني'); return; }
           r.remember(code, 'hub');
           net.seed = doc.seed;
           go(code, doc);
@@ -676,7 +676,7 @@ PlayBox.register({
         r.remember(L.code, 'hub');
       }
       net.mySeat = seat;
-      net.applied = doc.seq || 0;
+      net.applied = 0; net.seen = [0, 0, 0, 0]; net.mine = [0, 0, 0, 0];
       netEl.style.display = 'block';
       if (doc.started) { startGame(); return; }
       showWaiting();
@@ -707,26 +707,74 @@ PlayBox.register({
       poll();
     }
 
+    function ensureActs(doc) {
+      doc.acts = doc.acts || {};
+      for (var i = 0; i < 4; i++) if (!doc.acts[i]) doc.acts[i] = [];
+      return doc.acts;
+    }
+
+    /* كل مقعد بيكتب طابوره هو بس — كل حركة ليها رقم متسلسل عند صاحبها،
+       فالحركات ما بتضيعش لو اتنين كتبوا في نفس اللحظة، وكل جلسة بتطبقها بنفس الترتيب */
     function pushAction(a) {
       var r = R();
       if (!r || !net.on) return;
-      r.get(net.code, 'hub').then(function (doc) {
-        if (!doc) return;
-        doc.actions = doc.actions || [];
-        doc.seq = (doc.seq || 0) + 1;
-        a.n = doc.seq;
-        doc.actions.push(a);
-        if (a.n > net.applied) net.applied = a.n;
-        net.doc = doc;
-        return r.put(net.code, doc, 'hub');
-      });
+      var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
+      net.mine[seat] = (net.mine[seat] || 0) + 1;
+      var idx = net.mine[seat];
+      net.seen[seat] = (net.seen[seat] || 0) + 1;
+      var entry = { i: idx, k: a.k };
+      if (a.v !== undefined) entry.v = a.v;
+      if (a.c) entry.c = a.c;
+      if (a.su !== undefined) entry.su = a.su;
+      var tries = 0;
+      function attempt() {
+        r.get(net.code, 'hub').then(function (doc) {
+          if (!doc) { if (tries++ < 4) setTimeout(attempt, 700); return; }
+          var acts = ensureActs(doc);
+          var q = acts[seat];
+          for (var i = 0; i < q.length; i++) if (q[i] && q[i].i === idx) return;
+          q.push(entry);
+          q.sort(function (x, y) { return (x.i || 0) - (y.i || 0); });
+          return r.put(net.code, doc, 'hub').then(function (ok) {
+            if (!ok && tries++ < 4) setTimeout(attempt, 700);
+          });
+        }).catch(function () { if (tries++ < 4) setTimeout(attempt, 700); });
+      }
+      attempt();
     }
 
-    function applyAction(a) {
-      var local = (a.s - net.mySeat + 4) % 4;
+    /* المقعد المتوقع منه يلعب دلوقتي (بترقيم الغرفة) */
+    function expectedSeat() {
+      if (over) return -1;
+      var local = -1;
+      if (S.phase === 'bid') local = S.bidder;
+      else if (S.phase === 'trump') local = S.declarer;
+      else if (S.phase === 'play') local = S.turn;
+      if (local < 0) return -1;
+      return (local + net.mySeat) % 4;
+    }
+
+    function applyAction(a, canonSeat) {
+      var local = (canonSeat - net.mySeat + 4) % 4;
       if (a.k === 'bid') doBid(local, a.v);
       else if (a.k === 'trump') chooseTrump(local, a.su);
       else if (a.k === 'play') playCard(local, a.c);
+    }
+
+    /* بنطبق حركات الآخرين بترتيب الدور، مش بترتيب وصولها */
+    function drain(acts) {
+      for (var guard = 0; guard < 80; guard++) {
+        var exp = expectedSeat();
+        if (exp < 0) return;
+        var q = acts[exp] || [];
+        var nx = net.seen[exp] || 0;
+        if (q.length <= nx) return;
+        var a = q[nx];
+        net.seen[exp] = nx + 1;
+        if (!a) continue;
+        if (exp === net.mySeat) continue;
+        applyAction(a, exp);
+      }
     }
 
     function poll() {
@@ -742,16 +790,8 @@ PlayBox.register({
           if (!net.started) {
             showWaiting();
           } else {
-            var acts = doc.actions || [];
-            for (var k = 0; k < acts.length; k++) {
-              var a = acts[k];
-              var an = a.n || (k + 1);
-              if (an <= net.applied) continue;
-              net.applied = an;
-              if (a.s === net.mySeat) continue;   // حركتي أنا، متطبقهاش تاني
-              applyAction(a);
-            }
-            if (doc.res && over === false) { /* النتيجة بتتحسب محليًا من نفس المحرك */ }
+            drain(ensureActs(doc));
+            net.applied = net.seen[0] + net.seen[1] + net.seen[2] + net.seen[3];
           }
         }
         net.pollT = setTimeout(poll, 4500);
@@ -788,7 +828,7 @@ PlayBox.register({
       bid: function (v) { if (net.on) pushAction({ k: 'bid', s: net.mySeat, v: v }); doBid(0, v); },
       trump: function (s) { chooseTrumpLocal(s); },
       play: function (r, s) { if (net.on) pushAction({ k: 'play', s: net.mySeat, c: { r: r, s: s } }); return playCard(0, { r: r, s: s }); },
-      net: function () { return { on: net.on, seat: net.mySeat, code: net.code, started: net.started, applied: net.applied }; },
+      net: function () { return { on: net.on, seat: net.mySeat, code: net.code, started: net.started, applied: net.applied, seen: net.seen.slice(0) }; },
       turn: function () { return { phase: S.phase, turn: S.turn, bidder: S.bidder, highBid: S.highBid, over: over }; },
       aiPlay: function (seat) { return aiPlay(seat); },
       speed: function () { return { phase: S.phase, turn: S.turn, trick: S.trick.length }; }
