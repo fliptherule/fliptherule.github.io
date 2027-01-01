@@ -641,7 +641,7 @@ async function handle(path, body, req) {
       /* الجديد: من سجلات اللاعبين، من غير حسابات الاختبار */
       const rows = await q('SELECT code, data FROM players ORDER BY updated DESC LIMIT 3000', []);
       const TESTNAME = { 'x': 1, 'rl': 1, 'zz': 1, 'فحص': 1, 'ترتيب': 1, 'توكن': 1, 'اقتصاد': 1, 'اختبار': 1 };
-      const TESTPFX = ['TEST', 'CHK', 'TTTCHK', 'MIGCHK', 'SCORECHK', 'BRDCHK', 'REVCHK', 'BOARDCHK', 'RLC0DE', 'RLTEST', 'VERIFY', 'IP', 'RL', 'ZZ', 'ACL', 'LV', 'BL', 'TK', 'ECO', 'BRD', 'VF', 'SEC', 'GUEST'];
+      const TESTPFX = ['TEST', 'CHK', 'TTTCHK', 'MIGCHK', 'SCORECHK', 'BRDCHK', 'REVCHK', 'BOARDCHK', 'RLC0DE', 'RLTEST', 'VERIFY', 'SEC'];
       for (let i = 0; i < rows.length; i++) {
         let p = null;
         try { p = JSON.parse(rows[i].data); } catch (e) { p = null; }
@@ -651,9 +651,7 @@ async function handle(path, body, req) {
         let isTest = false;
         for (let k = 0; k < TESTPFX.length; k++) { if (cid.indexOf(TESTPFX[k]) === 0) { isTest = true; break; } }
         if (isTest) continue;
-        const nm = String(p.name).trim();
-        if (TESTNAME[nm.toLowerCase()] || /^(x|rl|zz|acl|ip\d|test|فحص)/i.test(nm)) continue;
-        add(nm, p.pts);
+        add(String(p.name).trim(), p.pts);
       }
       const out = [];
       best.forEach(function (v, k) { out.push({ n: k, s: v }); });
