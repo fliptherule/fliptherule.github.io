@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0920';
-  var BUILT_AT = '2027-01-01 09:20';
+  var BUILD = 'v2027.01.01.0935';
+  var BUILT_AT = '2027-01-01 09:35';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -549,6 +549,11 @@
     });
     roomsSave(keep);
   }
+  function lastRoom(ns) {
+    var a = roomsLoad();
+    for (var i = 0; i < a.length; i++) if ((a[i].ns || 'hub') === ns) return a[i];
+    return null;
+  }
   function rememberRoom(code, ns) {
     var a = roomsLoad();
     a.unshift({ code: code, ns: ns || 'hub', at: Date.now() });
@@ -650,7 +655,7 @@
   }
 
   function shareLink(link) {
-    var txt = 'تحدي على PlayBox — العب نفس الأسئلة: ' + link;
+    var txt = 'تحدي على PlayBox — ادخل الغرفة من اللينك ده: ' + link;
     if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
     if (navigator.clipboard) { navigator.clipboard.writeText(txt).then(function () { toast('لينك التحدي اتنسخ'); }).catch(function () { toast(txt); }); return; }
     toast(txt);
@@ -1769,7 +1774,7 @@
   window.PB_ROOM = {
     get: roomGet, put: roomPut, del: roomDel,
     code: roomCode, link: challengeLink, share: shareLink,
-    ns: roomNs, sweep: sweepRooms, remember: rememberRoom,
+    ns: roomNs, sweep: sweepRooms, remember: rememberRoom, last: lastRoom,
     busy: function () { return roomBusy; },
     busyMsg: 'الخدمة مشغولة دلوقتي — العب مع الكمبيوتر وجرّب تاني بعد شوية',
     me: state.player
