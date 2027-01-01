@@ -811,7 +811,7 @@
           '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
           '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
         '</div>' +
-        '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب دائم' : 'ضيف — على الجهاز ده') + '</b></div>' +
+        '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب على الجهاز ده' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<p class="linknote">لو ربطت حساب: نتايجك وماتشاتك بتتنقل كلها، والعملات وXP بياخدوا الرقم الأعلى بين الحساب والضيف — مش المجموع، عشان مفيش مكافآت تتضاعف.</p>' +
         '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
       '</div>' +
