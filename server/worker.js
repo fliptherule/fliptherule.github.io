@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.210000';
+const BUILD = '2027.01.01.210500';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -314,6 +314,9 @@ async function verifyPinRec(rec, pin, code) {
   if (!rec || !rec.salt || !rec.hash) return false;
   const iter = Number(rec.iter) || 50000;
   if (Number(rec.v) === 2) return constEq(await hashPin(pin, rec.salt, iter, code), rec.hash);
+  /* سجلات قديمة: ممكن تكون بالطريقة اللي فيها pepper أو اللي من غيرها */
+  const withPepper = await hashPin(pin, rec.salt, iter, code);
+  if (constEq(withPepper, rec.hash)) return true;
   const old = await hashPin(pin, rec.salt, iter, code, true);
   return constEq(old, rec.hash);
 }
