@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.222000';
+const BUILD = '2027.01.01.224000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1115,7 +1115,8 @@ async function handle(path, body, req) {
         const actB = { k: clean(body.k, 8), s: seatIdx };
         let errB = null;
         if (actB.k === 'bid') {
-          const ch = body.b || { type: 'pass' };
+          /* العميل بيبعت الاختيار في v (زي الطرنيب) — b للتوافق مع نسخة قديمة */
+          const ch = body.b || body.v || { type: 'pass' };
           actB.b = { type: clean(ch.type, 8) };
           if (actB.b.type === 'suit') actB.b.suit = Number(ch.suit);
           errB = balBid(stb, seatIdx, actB.b);
