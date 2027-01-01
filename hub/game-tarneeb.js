@@ -331,6 +331,16 @@ PlayBox.register({
     function endMatch() {
       over = true;
       render();
+      try {
+        var R8 = R();
+        if (R8 && R8.matchRoom && net.on && net.code) {
+          R8.matchRoom(net.code, 'tarneeb', 'hub').then(function (res) {
+            if (!res || !res.verified || typeof res.win !== 'boolean') return;
+            var shownWin = S.pts[0] > S.pts[1];
+            if (shownWin !== res.win && R8.mon) R8.mon('result-mismatch', 'tarneeb ' + net.code + ' shown:' + (shownWin ? 'win' : 'lose') + ' srv:' + (res.win ? 'win' : 'lose'));
+          }).catch(function () {});
+        }
+      } catch (e) {}
       if (!net.on && !net.rebuilding) setTimeout(showEnd, 600);
     }
 
