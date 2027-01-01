@@ -536,7 +536,7 @@
     roomAuthFail = false;
     return ensureSession().then(function (ok) {
       if (!ok) { if (sessionNetFail) { netFail(); } else { roomAuthFail = true; sessionFail(); } return null; }
-      return roomCall('/room/get', { ns: ns || 'hub', code: code }).then(function (res) {
+      return roomCall('/room/get', { ns: ns || 'hub', code: code, iv: roomInvite() }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return null; }
         roomBusy = false;
         if (res.status === 401) { roomAuthFail = true; sessionFail(); return null; }
@@ -549,7 +549,7 @@
     roomAuthFail = false;
     return ensureSession().then(function (ok) {
       if (!ok) { if (sessionNetFail) { netFail(); } else { roomAuthFail = true; sessionFail(); } return false; }
-      return roomCall('/room/put', { ns: ns || 'hub', code: code, doc: doc }).then(function (res) {
+      return roomCall('/room/put', { ns: ns || 'hub', code: code, doc: doc, iv: roomInvite() }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return false; }
         roomBusy = false;
         if (res.status === 401) { roomAuthFail = true; sessionFail(); return false; }
@@ -584,7 +584,13 @@
     a.unshift({ code: code, ns: ns || 'hub', at: Date.now() });
     roomsSave(a);
   }
-  function challengeLink(code) { return location.origin + location.pathname + '?ch=' + code; }
+  function roomInvite() {
+    try { return new URLSearchParams(location.search).get('iv') || ''; } catch (e) { return ''; }
+  }
+  function challengeLink(code, iv) {
+    var q = '?ch=' + code + (iv ? '&iv=' + encodeURIComponent(iv) : (roomInvite() ? '&iv=' + encodeURIComponent(roomInvite()) : ''));
+    return location.origin + location.pathname + q;
+  }
   function gameName(id) { var g = id === 'flip' ? FLIP : BY_ID[id]; return g ? g.title : id; }
 
   function applyRoom(code, doc) {
@@ -1846,6 +1852,7 @@
       return withSession('/room/append', { ns: ns || 'hub', code: code, seat: seat, act: act });
     },
     code: roomCode, link: challengeLink, share: shareLink,
+    invite: function () { return roomCode() + roomCode(); },
     ns: roomNs, sweep: sweepRooms, remember: rememberRoom, last: lastRoom,
     busy: function () { return roomBusy; },
     authFail: function () { return roomAuthFail; },
