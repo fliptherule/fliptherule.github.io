@@ -235,12 +235,14 @@ PlayBox.register({
       var a = S.trickPts[hakimTeam], b = S.trickPts[other];
       var made = a > b;
       var note;
+      /* الاسم بيتقال من ناحية اللاعب: «فريقك» ولا «الخصم» — قبل كده كان مكتوب
+         «الخصم خد» حتى لما النقط تروح لفريقي، فالرقم كان بيبان غلط على الشاشة */
       if (made) {
         S.pts[hakimTeam] += a;
-        note = SEATS[S.hakim] + ' كسب الطلب (' + a + ' نقطة)';
+        note = SEATS[S.hakim] + ' كسب الطلب (' + a + ' نقطة) لـ' + (hakimTeam === 0 ? 'فريقك' : 'الخصم');
       } else {
         S.pts[other] += a + b;
-        note = SEATS[S.hakim] + ' كسر — الخصم خد ' + (a + b);
+        note = SEATS[S.hakim] + ' كسر الطلب — ' + (other === 0 ? 'فريقك' : 'الخصم') + ' خد ' + (a + b) + ' نقطة';
       }
       roundNote = 'الجولة ' + S.round + ' خلصت · ' + note + ' · النتيجة ' + S.pts[0] + '–' + S.pts[1];
       S.log.push(note);
