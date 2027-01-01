@@ -190,6 +190,18 @@ async function handle(path, body, req) {
     return { status: 200, json: { ok: true, accepted: true } };
   }
 
+  if (path === '/friend/invite') {
+    const to = clean(body.to, 32).toUpperCase();
+    const room = clean(body.room, 16).toUpperCase();
+    const g = clean(body.g, 16) || 'quiz';
+    if (!CODE_RE.test(to) || !room) return { status: 400, json: { error: 'bad-input' } };
+    if (me.friends.indexOf(to) < 0) return { status: 403, json: { error: 'not-a-friend' } };
+    const box = await getInbox(to);
+    box.items.push({ id: 'inv-' + code + '-' + room, k: 'inv', from: publicCard(me), at: Date.now(), room: room, g: g });
+    await putInbox(to, box.items);
+    return { status: 200, json: { ok: true } };
+  }
+
   if (path === '/friend/remove') {
     const who = clean(body.code, 32).toUpperCase();
     me.friends = me.friends.filter(function (c) { return c !== who; });
