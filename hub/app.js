@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0815';
-  var BUILT_AT = '2027-01-01 08:15';
+  var BUILD = 'v2027.01.01.0830';
+  var BUILT_AT = '2027-01-01 08:30';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -762,13 +762,14 @@
 
   function loadSocial() {
     if (!navigator.onLine) { socialLoaded = true; return Promise.resolve(false); }
+    var ok = true;
     return withSession('/friends', {}).then(function (res) {
       if (res.status === 200 && res.json.friends) {
         state.social.friends = res.json.friends.map(function (c) {
           return { code: c.code, name: c.name, lvl: c.lvl, pts: c.pts, wins: c.wins, seen: c.updated };
         });
         save();
-      }
+      } else { ok = false; }
       return withSession('/inbox', {});
     }).then(function (res) {
       if (res && res.status === 200 && res.json.items) {
@@ -776,9 +777,9 @@
         state.social.inReq = items.filter(function (it) { return it.k === 'req'; });
         state.social.invites = items.filter(function (it) { return it.k === 'inv'; });
         save();
-      }
+      } else { ok = false; }
       socialLoaded = true;
-      return true;
+      return ok;
     });
   }
 
@@ -817,8 +818,10 @@
   }
   function rejectRequest(item) {
     return withSession('/friend/reject', { from: item.from.code }).then(function (res) {
-      state.social.inReq = (state.social.inReq || []).filter(function (x) { return x.from.code !== item.from.code; });
-      save();
+      if (res.status === 200) {
+        state.social.inReq = (state.social.inReq || []).filter(function (x) { return x.from.code !== item.from.code; });
+        save();
+      }
       return res.status === 200;
     });
   }
@@ -853,7 +856,9 @@
   }
 
   function refreshFriends() {
-    return loadSocial().then(function () { return (state.social.friends || []).length; });
+    return loadSocial().then(function (ok) {
+      return { ok: ok !== false, n: (state.social.friends || []).length };
+    });
   }
 
   function friendRow(f) {
@@ -1067,9 +1072,15 @@
     if (fr) fr.addEventListener('click', function () {
       fr.disabled = true;
       fr.textContent = 'بحدث…';
-      refreshFriends().then(function () {
+      refreshFriends().then(function (r) {
         fr.disabled = false;
         fr.textContent = 'حدّث الأصدقاء والطلبات';
+        if (!r.ok) {
+          var m = document.getElementById('friendMsg');
+          if (m) { m.hidden = false; m.textContent = 'مش قادر أوصل للسيرفر — اتأكد من النت وجرّب تاني'; }
+          toast('مش قادر أوصل للسيرفر — جرّب تاني');
+          return;
+        }
         toast('اتحدث');
         render('friends');
       });
@@ -1080,7 +1091,12 @@
         var item = (state.social.inReq || []).filter(function (x) { return x.from && x.from.code === code; })[0];
         if (!item) return;
         b.disabled = true;
-        acceptRequest(item).then(function () {
+        acceptRequest(item).then(function (ok) {
+          if (!ok) {
+            b.disabled = false;
+            toast('مش قادر أقبل الطلب — اتأكد من النت وجرّب تاني');
+            return;
+          }
           toast('اتقبل — بقيتوا أصدقاء');
           refreshFriends().then(function () { render('friends'); });
         });
@@ -1091,7 +1107,11 @@
         var code = b.getAttribute('data-frej');
         var item = (state.social.inReq || []).filter(function (x) { return x.from && x.from.code === code; })[0];
         if (!item) return;
-        rejectRequest(item).then(function () { toast('اترفض'); render('friends'); });
+        rejectRequest(item).then(function (ok) {
+          if (!ok) { toast('مش قادر أرفض الطلب — اتأكد من النت وجرّب تاني'); return; }
+          toast('اترفض');
+          render('friends');
+        });
       });
     });
     view.querySelectorAll('[data-finv]').forEach(function (b) {
