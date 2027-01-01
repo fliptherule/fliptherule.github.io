@@ -16,9 +16,19 @@ async function roomReq(ns, path, method, body) {
   const headers = { 'Content-Type': 'application/json' };
   const k = roomKey(ns);
   if (k) headers['X-Mantle-Key'] = k;
-  const opts = { method: method || 'GET', headers: headers };
+  const ctrl = new AbortController();
+  const to = setTimeout(function () { ctrl.abort(); }, 4500);
+  const opts = { method: method || 'GET', headers: headers, signal: ctrl.signal };
   if (body) opts.body = JSON.stringify(body);
-  const r = await fetch(roomUrl(ns) + path + (method === 'GET' ? '?t=' + Date.now() : ''), opts);
+  let r;
+  try {
+    r = await fetch(roomUrl(ns) + path + (method === 'GET' ? '?t=' + Date.now() : ''), opts);
+  } catch (e) {
+    clearTimeout(to);
+    console.error('roomReq failed', ns, path, String(e && e.message || e));
+    return { status: 504, json: { error: 'store-timeout' } };
+  }
+  clearTimeout(to);
   if (r.status === 404) return { status: 404, json: null };
   const txt = await r.text();
   let j = null;
