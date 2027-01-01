@@ -86,6 +86,13 @@ PlayBox.register({
       cells[i].classList.add(p === 'X' ? 'x' : 'o');
     }
 
+    function unmark(i) {
+      b[i] = '';
+      cells[i].textContent = '';
+      cells[i].classList.remove('x');
+      cells[i].classList.remove('o');
+    }
+
     function endRound(w) {
       roundOver = true;
       if (w === 'draw') { draws++; setMsg('تعادل في الجولة'); }
@@ -286,27 +293,27 @@ PlayBox.register({
       if ((room.doc && room.doc.turn && room.doc.turn !== mySeat)) { setMsg('دور صاحبك دلوقتي'); return; }
       busy = true;
       mark(i, mySeat);
-      var w = winner(b);
-      var R2 = roomApi();
-      R2.get(room.code, room.ns).then(function (doc) {
-        if (!doc) { busy = false; return; }
-        doc.moves = doc.moves || [];
-        doc.moves.push({ i: i, p: mySeat });
-        doc.turn = mySeat === 'X' ? 'O' : 'X';
-        if (w) { doc.res = w.p; }
-        appliedN = doc.moves.length;
-        room.doc = doc;
-        return R2.put(room.code, doc, room.ns).then(function () {
-          busy = false;
-          if (w) endOnline(w.p);
-          else setMsg('دور صاحبك…');
-        });
-      }).catch(function () { busy = false; });
+      /* النقلة بتروح للسيرفر وهو اللي بيتحقق منها ويحسب النتيجة بنفسه */
+      R.move(room.code, 'ttt', i, room.ns).then(function (res) {
+        busy = false;
+        if (!res || !res.ok) {
+          if (res && res.error === 'taken') { unmark(i); setMsg('المربع ده اتلعب — بنحدّث اللوحة'); }
+          else if (res && res.error === 'not-your-turn') setMsg('دور صاحبك دلوقتي');
+          else if (res && res.error === 'over') setMsg('الماتش خلص');
+          else setMsg('مش عارف أسجل النقلة — جرّب تاني');
+          return;
+        }
+        appliedN = res.n || appliedN;
+        if (res.turn) room.doc.turn = res.turn;
+        if (res.res) endOnline(res.res === 'D' ? 'draw' : res.res);
+        else setMsg('دور صاحبك…');
+      }).catch(function () { busy = false; setMsg('النت قطع — النقلة ما وصلتش'); });
     }
 
     function endOnline(res) {
       over = true;
       clearTimeout(pollT);
+      try { var R3 = roomApi(); if (R3 && R3.matchRoom) R3.matchRoom(room.code, 'ttt', room.ns); } catch (e) {}
       var iWon = (res === mySeat);
       var iLost = (res !== mySeat && res !== 'draw');
       if (iWon) { wins++; setMsg('كسبت صاحبك! ✓'); } else if (iLost) { losses++; setMsg('صاحبك كسب'); } else { draws++; setMsg('تعادل'); }
