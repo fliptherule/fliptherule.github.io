@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0949';
-  var BUILT_AT = '2027-01-01 09:49';
+  var BUILD = 'v2027.01.01.095246';
+  var BUILT_AT = '2027-01-01 09:52';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -1778,8 +1778,11 @@
     if (window.__pbDominoLoaded) return;
     window.__pbDominoLoaded = true;
     var sc = document.createElement('script');
-    sc.src = './game-domino.js';
+    sc.src = './game-domino.js?v=' + String(BUILD).replace(/^v/, '');
     sc.async = true;
+    sc.onerror = function () {
+      if (window.PlayBox && PlayBox.toast) PlayBox.toast('مش قادر أحمّل لعبة الدومينو — حدّث الصفحة وجرّب تاني');
+    };
     document.head.appendChild(sc);
   })();
 })();
