@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.233000';
+const BUILD = '2027.01.01.235000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -380,7 +380,8 @@ async function roomCodes(doc) {
 
 /* ---------- إطلاق محدود: أكواد دعوة + رصد + قفل تلقائي ---------- */
 async function ensureBetaSchema() {
-  try { await q("CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, created INTEGER, used_at INTEGER, used_by TEXT)"); } catch (e) {}
+  try { await q("CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, created INTEGER, used_at INTEGER, used_by TEXT, revealed_at INTEGER)"); } catch (e) {}
+  try { await q("ALTER TABLE invites ADD COLUMN revealed_at INTEGER"); } catch (e) {}
   try { await q("CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY, v TEXT)"); } catch (e) {}
   try { await q("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, code TEXT, detail TEXT)"); } catch (e) {}
 }
@@ -390,6 +391,9 @@ async function regOpen() {
     const r = await q("SELECT v FROM flags WHERE k='reg_open'");
     return !(r && r.length) ? true : String(r[0].v) === '1';
   } catch (e) { return true; }
+}
+async function getFlag(k) {
+  try { await ensureBetaSchema(); const r = await q('SELECT v FROM flags WHERE k=?', [k]); return r && r.length ? String(r[0].v) : ''; } catch (e) { return ''; }
 }
 async function setFlag(k, v) {
   try { await ensureBetaSchema(); await q('INSERT INTO flags(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', [k, String(v)]); } catch (e) {}
@@ -1444,6 +1448,87 @@ async function handle(path, body, req) {
   }
 
   /* ---------------- نتيجة موثقة: السيرفر يستنتجها من حالة الغرفة ---------------- */
+  /* ---------- صفحة توزيع الأكواد: على السيرفر، محمية بحساب صاحب اللعبة + PIN ---------- */
+  if (path === '/admin') {
+    const html = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>PlayBox · توزيع الأكواد</title>
+<body style="background:#140b2a;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;margin:0;padding:24px">
+<div style="max-width:420px;margin:40px auto;background:#241a44;border-radius:18px;padding:22px">
+<div style="font-size:20px;font-weight:800;margin-bottom:6px">توزيع أكواد الدعوة</div>
+<div style="font-size:13px;opacity:.75;margin-bottom:16px">دخول صاحب الحساب بس — كود الحساب والرقم السري.</div>
+<input id="ac" placeholder="كود الحساب" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;direction:ltr;margin-bottom:10px">
+<input id="pn" placeholder="الرقم السري" inputmode="numeric" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;letter-spacing:4px;margin-bottom:12px">
+<button id="go" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">دخول</button>
+<div id="msg" style="color:#ff9a9a;font-size:13px;margin-top:10px;min-height:18px"></div>
+<div id="out" style="margin-top:14px;font-size:14px;line-height:2"></div>
+<script>
+var T='';
+document.getElementById('go').onclick=function(){
+  var b=this; b.disabled=true; document.getElementById('msg').textContent='';
+  fetch('/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('ac').value,pin:document.getElementById('pn').value})})
+  .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});})
+  .then(function(x){
+    b.disabled=false;
+    if(x.s!==200||!x.j.token){document.getElementById('msg').textContent=(x.j&&x.j.error==='forbidden')?'الحساب ده مش صاحب اللعبة':'الكود أو الرقم السري غلط';return;}
+    T=x.j.token;
+    return fetch('/admin/list',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:T})}).then(function(r){return r.json();}).then(function(j){
+      var el=document.getElementById('out');
+      if(!j.codes){el.textContent='مفيش أكواد';return;}
+      el.innerHTML=j.codes.map(function(c){
+        return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid #3a2b62;padding:6px 0">'
+          +'<b style="direction:ltr">'+c.value+'</b><span style="opacity:.7;font-size:12px">'+(c.state==='new'?'جديد — اتكشف دلوقتي':(c.state==='revealed'?'اتكشف قبل كده':(c.state==='used'?'اتستخدم':'—')))+'</span></div>';
+      }).join('');
+    });
+  }).catch(function(){b.disabled=false;document.getElementById('msg').textContent='مش قادر أوصل للسيرفر';});
+};
+</script></div></body></html>`;
+    return { status: 200, raw: html, type: 'text/html; charset=utf-8' };
+  }
+
+  if (path === '/admin/login') {
+    const ac = clean(body.code, 32).toUpperCase();
+    const pin = String(body.pin || '');
+    const ipA = ip;
+    if (!(await rateDb('adm:' + ipA, 10, 600000))) return { status: 429, json: { error: 'slow-down' } };
+    const ap = await getPlayer(ac);
+    const adminH = await getFlag('admin_handle');
+    let ok = false;
+    if (ap && ap.pin && adminH && String(ap.handle || '').toUpperCase() === String(adminH).toUpperCase()) {
+      ok = await verifyPinRec(ap.pin, pin, ac);
+    } else if (ap) {
+      await new Promise(function (r) { setTimeout(r, 400); });
+    }
+    if (!ok) {
+      await logEvent('admin-login-fail', ac, 'ip:' + ipA);
+      return { status: 403, json: { error: ap && adminH && String(ap.handle || '').toUpperCase() === String(adminH).toUpperCase() ? 'bad-pin' : 'forbidden' } };
+    }
+    await logEvent('admin-login-ok', ac, 'ip:' + ipA);
+    const exp = Date.now() + 30 * 60000;
+    const sig = await sha256hex(ac + '|' + exp + '|' + SERVER_SECRET);
+    return { status: 200, json: { token: ac + '.' + exp + '.' + sig } };
+  }
+
+  if (path === '/admin/list') {
+    const t = String(body.t || '');
+    const parts = t.split('.');
+    if (parts.length !== 3) return { status: 403, json: { error: 'no-token' } };
+    const ac2 = parts[0], exp2 = Number(parts[1]);
+    const sig2 = await sha256hex(ac2 + '|' + exp2 + '|' + SERVER_SECRET);
+    if (sig2 !== parts[2] || !(exp2 > Date.now())) return { status: 403, json: { error: 'bad-token' } };
+    await ensureBetaSchema();
+    const rows = await q('SELECT code, created, revealed_at, used_at FROM invites ORDER BY created ASC');
+    const out = [];
+    for (let i = 0; i < (rows || []).length; i++) {
+      const r = rows[i];
+      if (r.used_at) { out.push({ value: '•••••', state: 'used' }); continue; }
+      if (r.revealed_at) { out.push({ value: '•••••', state: 'revealed' }); continue; }
+      await q('UPDATE invites SET revealed_at=? WHERE code=? AND revealed_at IS NULL', [Date.now(), r.code]);
+      await logEvent('invite-revealed', ac2, 'one-time');
+      out.push({ value: r.code, state: 'new' });
+    }
+    return { status: 200, json: { codes: out } };
+  }
+
   if (path === '/mon/report') {
     const kind = clean(body.kind, 24);
     if (!kind) return { status: 400, json: { error: 'bad-kind' } };
@@ -1815,6 +1900,9 @@ export default {
     try {
       const out = await booted.handle(path, body, reqLike);
       console.log(path + ' ' + out.status + ' ' + (Date.now() - t0) + 'ms');
+      if (out.raw !== undefined) {
+        return new Response(String(out.raw), { status: out.status, headers: Object.assign({ 'Content-Type': out.type || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, cors) });
+      }
       let payload = out.json;
       if (out.status >= 500) {
         await logEvent('server-error', '', op + ' ' + path + ' ' + out.status);
