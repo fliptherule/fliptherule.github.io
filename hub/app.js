@@ -814,7 +814,16 @@
     state.token = ''; state.tokenFor = '';
     save();
     ensureSession().then(function (ok) {
-      if (!ok) { done(false, sessionNetFail ? 'مش قادر أوصل للسيرفر — جرّب تاني' : 'مش قادر أدخل بالكود ده — جرّب تاني'); return; }
+      if (!ok) {
+        var why = '';
+        if (lastSessionError === 'invite-required') why = 'الحساب ده جديد — محتاج كود دعوة عشان يتعمل';
+        else if (lastSessionError === 'bad-invite') why = 'كود الدعوة مش صح أو اتستخدم قبل كده';
+        else if (lastSessionError === 'registration-closed') why = 'التسجيل مقفول دلوقتي — تقدر تلعب كضيف بس';
+        else if (sessionNetFail) why = 'مش قادر أوصل للسيرفر — جرّب تاني';
+        else why = 'مش قادر أدخل بالكود ده — جرّب تاني';
+        done(false, why, lastSessionError);
+        return;
+      }
       toast('دخلت على الحساب ✓');
       try { paintHeader(); render('profile'); } catch (e) {}
       done(true);
@@ -829,6 +838,10 @@
       '<div style="font-size:13px;opacity:.75;margin-bottom:14px">اكتب كود حسابك — لو عليه رقم سري هنطلبه منك بعدها</div>' +
       '<input id="signCode" maxlength="32" autocomplete="off" placeholder="كود الحساب" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:17px;text-align:center;letter-spacing:2px;direction:ltr" />' +
       '<div id="signErr" style="color:#ff8a8a;font-size:12.5px;margin-top:8px;display:none"></div>' +
+      '<div id="invWrap" hidden style="margin-top:10px">' +
+        '<div style="font-size:12.5px;opacity:.8;margin-bottom:6px">الحساب جديد — اكتب كود الدعوة</div>' +
+        '<input id="signInvite" maxlength="24" autocomplete="off" placeholder="كود الدعوة" style="width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;letter-spacing:2px;direction:ltr" />' +
+      '</div>' +
       '<button id="signGo" style="margin-top:14px;width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">دخول</button>' +
       '<button id="signCancel" style="margin-top:8px;width:100%;padding:10px;border-radius:12px;border:0;background:transparent;color:#b9a9e6;font-size:13px">إلغاء</button>' +
       '</div>';
@@ -840,9 +853,15 @@
       var v = (inp.value || '').trim().toUpperCase();
       if (!/^[A-Z0-9]{6,32}$/.test(v)) { fail('الكود لازم يكون ٦ حروف أو أرقام على الأقل'); return; }
       var btn = ov.querySelector('#signGo'); btn.disabled = true;
-      signInWithCode(v, function (ok, msg) {
-        if (ok) { ov.remove(); return; }
+      var invEl = ov.querySelector('#signInvite');
+      pendingInvite = ((invEl && invEl.value) || '').trim().toUpperCase();
+      signInWithCode(v, function (ok, msg, code) {
+        if (ok) { pendingInvite = ''; ov.remove(); return; }
         btn.disabled = false; fail(msg || 'مش قادر أدخل — جرّب تاني');
+        if (code === 'invite-required' || code === 'bad-invite') {
+          var w = ov.querySelector('#invWrap'); if (w) w.hidden = false;
+          if (invEl) { invEl.value = ''; try { invEl.focus(); } catch (e) {} }
+        }
       });
     }
     ov.querySelector('#signGo').addEventListener('click', go);
@@ -884,10 +903,13 @@
     try { inp.focus(); } catch (e) {}
   }
 
+  var pendingInvite = '';
+  var lastSessionError = '';
   function ensureSession() {
     sessionNetFail = false;
+    lastSessionError = '';
     if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
-    return apiCall('/session', { code: myCode(), name: state.player.name, dev: devId }).then(function (res) {
+    return apiCall('/session', { code: myCode(), name: state.player.name, dev: devId, invite: pendingInvite }).then(function (res) {
       if (res.status === 200 && res.json && res.json.needPin) {
         return new Promise(function (resolve) {
           pinOverlay('pin', function (pin, done) {
@@ -909,6 +931,7 @@
         flushMatches();
         return true;
       }
+      if (res && res.json && res.json.error) lastSessionError = String(res.json.error);
       /* مشكلة نت أو سيرفر بطيء ≠ جلسة منتهية */
       if (res.status === 0 || res.status === 504 || res.status === 502 || res.status === 503 || res.status === 429) sessionNetFail = true;
       return false;
@@ -2120,6 +2143,10 @@
       var b = { ns: ns || 'hub', code: code, g: g };
       for (var k in body) if (body.hasOwnProperty(k)) b[k] = body[k];
       return withSession('/room/move', b).then(function (res) { return (res && res.json) || {}; });
+    },
+    /* رصد: أي فرق بين اللي اتشاف على الشاشة واللي السيرفر أكده */
+    mon: function (kind, detail) {
+      try { withSession('/mon/report', { kind: String(kind || '').slice(0, 24), detail: String(detail || '').slice(0, 300) }).catch(function () {}); } catch (e) {}
     },
     matchRoom: function (code, g, ns) {
       return withSession('/match/room', { ns: ns || 'hub', room: code, g: g }).then(function (res) {
