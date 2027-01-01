@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.131113';
-  var BUILT_AT = '2027-01-01 13:11';
+  var BUILD = 'v2027.01.01.140807';
+  var BUILT_AT = '2027-01-01 14:08';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -521,11 +521,12 @@
   function roomGet(code, ns) {
     roomAuthFail = false;
     return ensureSession().then(function (ok) {
-      if (!ok) { roomAuthFail = true; sessionFail(); return null; }
+      if (!ok) { if (sessionNetFail) { netFail(); } else { roomAuthFail = true; sessionFail(); } return null; }
       return roomCall('/room/get', { ns: ns || 'hub', code: code }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return null; }
         roomBusy = false;
         if (res.status === 401) { roomAuthFail = true; sessionFail(); return null; }
+        if (res.status === 504 || res.status === 502 || res.status === 503) { netFail(); return null; }
         return res.status === 200 ? res.json : null;
       });
     });
@@ -533,11 +534,12 @@
   function roomPut(code, doc, ns) {
     roomAuthFail = false;
     return ensureSession().then(function (ok) {
-      if (!ok) { roomAuthFail = true; sessionFail(); return false; }
+      if (!ok) { if (sessionNetFail) { netFail(); } else { roomAuthFail = true; sessionFail(); } return false; }
       return roomCall('/room/put', { ns: ns || 'hub', code: code, doc: doc }).then(function (res) {
         if (res.status === 429 || res.status === 403) { roomBusy = true; return false; }
         roomBusy = false;
         if (res.status === 401) { roomAuthFail = true; sessionFail(); return false; }
+        if (res.status === 504 || res.status === 502 || res.status === 503) { netFail(); return false; }
         return res.status === 200 && res.json && res.json.ok;
       });
     });
@@ -759,13 +761,17 @@
     if (apiBusyMsg && !el && paintApiNote._last !== apiBusyMsg) { paintApiNote._last = apiBusyMsg; toast(apiBusyMsg); }
     if (!apiBusyMsg) paintApiNote._last = '';
   }
+  var sessionNetFail = false;
   function ensureSession() {
+    sessionNetFail = false;
     if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
     return apiCall('/session', { code: myCode(), name: state.player.name }).then(function (res) {
       if (res.status === 200 && res.json.token) {
         state.token = res.json.token; state.tokenFor = myCode(); save();
         return true;
       }
+      /* مشكلة نت أو سيرفر بطيء ≠ جلسة منتهية */
+      if (res.status === 0 || res.status === 504 || res.status === 502 || res.status === 503 || res.status === 429) sessionNetFail = true;
       return false;
     });
   }
