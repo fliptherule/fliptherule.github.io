@@ -130,6 +130,32 @@ async function handle(path, body, req) {
   if (!code) return { status: 401, json: { error: 'no-session' } };
   if (!rate('t:' + code, 90, 60000)) return { status: 429, json: { error: 'slow-down' } };
 
+  /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
+  if (path.indexOf('/room/') === 0) {
+    const ns = clean(body.ns, 10) || 'hub';
+    const code = clean(body.code, 12).toUpperCase();
+    if (!ROOM_NS[ns]) return { status: 400, json: { error: 'bad-ns' } };
+    if (!ROOM_CODE.test(code)) return { status: 400, json: { error: 'bad-code' } };
+    const which = path.slice(6);
+    if (which === 'get') {
+      const r = await roomReq(ns, 'room-' + code, 'GET');
+      return { status: r.status === 200 ? 200 : 404, json: r.json };
+    }
+    if (which === 'put' || which === 'create') {
+      const doc = body.doc;
+      if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
+      const raw = JSON.stringify(doc);
+      if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
+      const r = await roomReq(ns, 'room-' + code, 'POST', doc);
+      return { status: r.status, json: { ok: r.status === 200 } };
+    }
+    if (which === 'del') {
+      const r = await roomReq(ns, 'room-' + code, 'DELETE');
+      return { status: 200, json: { ok: true } };
+    }
+    return { status: 404, json: { error: 'not-found' } };
+  }
+
   const me = await getPlayer(code);
   if (!me) return { status: 401, json: { error: 'no-player' } };
   me.friends = me.friends || [];
@@ -229,32 +255,6 @@ async function handle(path, body, req) {
       }
     } catch (e) { /* الإشعار مش حرج: الصداقة اتكتبت عند الطرفين */ }
     return { status: 200, json: { ok: true, accepted: true } };
-  }
-
-  /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
-  if (path.indexOf('/room/') === 0) {
-    const ns = clean(body.ns, 10) || 'hub';
-    const code = clean(body.code, 12).toUpperCase();
-    if (!ROOM_NS[ns]) return { status: 400, json: { error: 'bad-ns' } };
-    if (!ROOM_CODE.test(code)) return { status: 400, json: { error: 'bad-code' } };
-    const which = path.slice(6);
-    if (which === 'get') {
-      const r = await roomReq(ns, 'room-' + code, 'GET');
-      return { status: r.status === 200 ? 200 : 404, json: r.json };
-    }
-    if (which === 'put' || which === 'create') {
-      const doc = body.doc;
-      if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
-      const raw = JSON.stringify(doc);
-      if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
-      const r = await roomReq(ns, 'room-' + code, 'POST', doc);
-      return { status: r.status, json: { ok: r.status === 200 } };
-    }
-    if (which === 'del') {
-      const r = await roomReq(ns, 'room-' + code, 'DELETE');
-      return { status: 200, json: { ok: true } };
-    }
-    return { status: 404, json: { error: 'not-found' } };
   }
 
   if (path === '/friend/invite') {
