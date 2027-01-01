@@ -228,6 +228,8 @@ async function handle(path, body, req) {
       out.post = w.status;
       out.postBody = (await w.text()).slice(0, 160);
     } catch (e) { out.postErr = String(e && e.message || e).slice(0, 120); }
+    try { const g1 = await getPlayer('DIAGPROBE'); out.playerGet = g1 ? 'found' : 'null'; } catch (e) { out.playerGetErr = String(e && e.message || e).slice(0, 120); }
+    try { await putPlayer({ code: 'DIAGPROBE', name: 'x', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [] }); out.playerPut = 'ok'; } catch (e) { out.playerPutErr = String(e && e.message || e).slice(0, 120); }
     return { status: 200, json: out };
   }
 
