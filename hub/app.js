@@ -1256,9 +1256,19 @@
     } else if (roomErr) {
       html += '<div class="chcard"><div class="chk">تحدي صاحبك</div><h3>مش لاقي الغرفة</h3><p>' + roomErr + '</p></div>';
     } else if (activeCh) {
+      var isQuiz = (activeCh.g === 'quiz' || activeCh.g === 'emoji');
       var head, sub;
       if (activeCh.myScore !== null && activeCh.theirs !== null) {
         head = 'النتيجة بينكم'; sub = '';
+      } else if (!isQuiz) {
+        /* غرف الألعاب الحية (دومينو، شطرنج، إكس-أو، ذاكرة، طرنيب، بلوت) مالهاش أسئلة */
+        if (activeCh.isHost) {
+          head = 'غرفتك جاهزة';
+          sub = 'ابعت اللينك لصاحبك — أول ما يدخل هتلعبوا سوا.';
+        } else {
+          head = 'تحدي من ' + activeCh.by;
+          sub = 'داخل غرفة ' + gameName(activeCh.g) + ' — جاهز؟';
+        }
       } else if (activeCh.theirs !== null) {
         head = activeCh.by + ' جاب ' + activeCh.theirs + ' نقطة';
         sub = 'العب نفس الـ' + activeCh.n + ' أسئلة بالظبط وشوف مين كسب.';
@@ -2177,4 +2187,37 @@
     };
     document.head.appendChild(sc);
   })();
+})();
+
+/* ---------- عرض كود الغرفة صح: الأرقام والحروف اللاتينية جنب العربي بتتبدّل مكانها ---------- */
+(function () {
+  function fixCodes() {
+    try {
+      var els = document.querySelectorAll('.chlbl,.chk');
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!el.getAttribute || el.getAttribute('data-ltr') === '1') continue;
+        var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), nodes = [];
+        while (w.nextNode()) nodes.push(w.currentNode);
+        for (var k = 0; k < nodes.length; k++) {
+          var n = nodes[k];
+          if (!/[A-Z0-9]{5,8}/.test(n.nodeValue || '')) continue;
+          var par = n.parentNode;
+          if (par && par.nodeName === 'SPAN' && par.getAttribute('dir') === 'ltr') continue;
+          var sp = document.createElement('span');
+          sp.setAttribute('dir', 'ltr');
+          sp.style.unicodeBidi = 'isolate';
+          sp.style.display = 'inline-block';
+          sp.textContent = n.nodeValue;
+          if (par) par.replaceChild(sp, n);
+        }
+        el.setAttribute('data-ltr', '1');
+      }
+    } catch (e) {}
+  }
+  var tmr = null;
+  function later() { if (tmr) return; tmr = setTimeout(function () { tmr = null; fixCodes(); }, 120); }
+  try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+  document.addEventListener('DOMContentLoaded', later);
+  setTimeout(later, 400);
 })();
