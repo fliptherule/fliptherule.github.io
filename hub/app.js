@@ -676,6 +676,7 @@
   var API = 'https://playbox-api.moshaspiret.workers.dev';
   var friendOpen = null;
   var socialLoaded = false;
+  var socialErr = '';
   var apiBusyMsg = '';
 
   function myCode() { return String(state.player.id || '').toUpperCase(); }
@@ -779,11 +780,18 @@
     return ensureSession().then(function (ok) {
       if (!ok) return { status: 0, json: {} };
       return apiCall(path, body).then(function (res) {
+        /* 401 no-player معناها السجل مش موجود على السيرفر — مش جلسة منتهية */
+        if (res.status === 401 && res.json && res.json.error === 'no-player') {
+          return { status: 503, json: { error: 'store-down' } };
+        }
         if (res.status === 401) {
           state.token = ''; save();
           return ensureSession().then(function (ok2) {
             if (!ok2) { sessionFail(); return res; }
             return apiCall(path, body).then(function (res2) {
+              if (res2.status === 401 && res2.json && res2.json.error === 'no-player') {
+                return { status: 503, json: { error: 'store-down' } };
+              }
               if (res2.status === 401) sessionFail();
               return res2;
             });
@@ -845,8 +853,13 @@
         state.social.invites = items.filter(function (it) { return it.k === 'inv'; });
         save();
       } else { ok = false; }
+      socialErr = ok ? '' : 'خدمة الأصدقاء مش شغالة دلوقتي — جرّب «حدّث الأصدقاء والطلبات» بعد شوية';
       socialLoaded = true;
       return ok;
+    }).catch(function () {
+      socialErr = 'مش قادر أوصل للسيرفر — اتأكد من النت وجرّب تاني';
+      socialLoaded = true;
+      return false;
     });
   }
 
@@ -869,6 +882,12 @@
         'slow-down': 'الخدمة مشغولة شوية — استنى ثانية وجرب تاني',
         'bad-code': 'الكود مش صحيح'
       };
+      if (res.status === 503 || res.status === 502 || res.status === 504 || res.status === 0 || res.status >= 500) {
+        return { ok: false, msg: 'خدمة الأصدقاء مش شغالة دلوقتي — جرّب تاني بعد شوية' };
+      }
+      if (j.error === 'no-player') {
+        return { ok: false, msg: 'مفيش حد بالكود ده. اتأكد إن صاحبك فتح التطبيق وهو متصل بالنت مرة واحدة على الأقل' };
+      }
       return { ok: false, msg: map[j.error] || 'الطلب مش راح — اتأكد من النت وجرب تاني' };
     });
   }
@@ -1049,6 +1068,9 @@
         '<button class="btn accent" id="chShare">ابعت اللينك على واتساب</button></div>';
     }
 
+    if (socialErr) {
+      html += '<div class="fmsg bad" style="margin:0 0 8px">' + socialErr + '</div>';
+    }
     html += '<div class="sec"><h2>أصدقائي</h2><span class="cnt">' + (state.social.friends || []).length + '</span></div>' +
       '<div class="chcard" style="padding:12px 14px">' +
         '<div class="chlbl" style="margin:0 0 6px">كودك — ابعت الرقم ده لصاحبك</div>' +
