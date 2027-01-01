@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0948';
-  var BUILT_AT = '2027-01-01 09:48';
+  var BUILD = 'v2027.01.01.0947';
+  var BUILT_AT = '2027-01-01 09:47';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -486,22 +486,6 @@
   }
 
   /* ---------------- تحدي صاحبك (غرفة على السيرفر) ---------------- */
-  var MANTLE = 'https://mantledb.sh/v2/';
-  /* مفاتيح المساحات — بتتحط هنا وقت النشر. لو فاضية، الطلب بيروح من غير مفتاح. */
-  var MKEYS = { hub: '', quiz: '', chess: '', domino: '', friends: '' };
-  function mHeaders(ns) {
-    var k = MKEYS[ns || 'hub'];
-    return k ? { 'X-Mantle-Key': k } : {};
-  }
-  var ROOM_NS = MANTLE + 'playbox-hub/';
-  var roomBusy = false;
-  function roomNs(gid) {
-    if (gid === 'chess') return 'chess';
-    if (gid === 'domino') return 'domino';
-    if (gid === 'quiz' || gid === 'emoji') return 'quiz';
-    return 'hub';
-  }
-  function nsUrl(ns) { return MANTLE + 'playbox-' + (ns || 'hub') + '/'; }
   var ROOM_TTL = 24 * 60 * 60 * 1000;
   var activeCh = null;
   var roomErr = '';
