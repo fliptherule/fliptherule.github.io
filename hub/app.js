@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.140807';
-  var BUILT_AT = '2027-01-01 14:08';
+  var BUILD = 'v2027.01.01.144028';
+  var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -673,7 +673,7 @@
   }
 
   /* ---------------- أصدقاء عبر السيرفر الوسيط (المفتاح عند السيرفر بس) ---------------- */
-  var API = 'https://mantle-key.onrender.com';
+  var API = 'https://playbox-api.moshaspiret.workers.dev';
   var friendOpen = null;
   var socialLoaded = false;
   var apiBusyMsg = '';
