@@ -1947,6 +1947,11 @@
         return (res && res.json) || {};
       });
     },
+    act: function (code, g, body, ns) {
+      var b = { ns: ns || 'hub', code: code, g: g };
+      for (var k in body) if (body.hasOwnProperty(k)) b[k] = body[k];
+      return withSession('/room/move', b).then(function (res) { return (res && res.json) || {}; });
+    },
     matchRoom: function (code, g, ns) {
       return withSession('/match/room', { ns: ns || 'hub', room: code, g: g }).then(function (res) {
         if (res && res.json && res.json.me) applyServerCard(res.json.me);
