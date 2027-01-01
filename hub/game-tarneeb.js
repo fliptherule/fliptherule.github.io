@@ -15,7 +15,7 @@ PlayBox.register({
     '</svg>',
 
   mount: function (root, api) {
-    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false };
+    var net = { on: false, isHost: false, mySeat: 0, code: '', ns: 'hub', doc: null, pollT: null, applied: 0, seed: null, seats: [null, null, null, null], started: false, seen: [0, 0, 0, 0], mine: [0, 0, 0, 0], sent: [[], [], [], []], aiWait: false, rebuilding: false, stale: false };
     /* ---------- styles ---------- */
     if (!document.getElementById('tnStyle')) {
       var st = document.createElement('style');
@@ -447,6 +447,7 @@ PlayBox.register({
     var logEl = root.querySelector('#tnLog');
 
     function render() {
+      if (net.rebuilding) return;
       if (!S) return;
       usEl.textContent = S.pts[0];
       themEl.textContent = S.pts[1];
@@ -727,7 +728,7 @@ PlayBox.register({
       modeBar.style.display = 'none';
       netEl.innerHTML = '<div class="chcard" style="padding:8px 12px;margin:0"><div class="chlbl" style="margin:0">غرفة ' + net.code +
         ' · إنت ' + (net.mySeat === 0 ? 'صاحب الغرفة' : 'لاعب ' + (net.mySeat + 1)) + '</div></div>';
-      newMatch();
+      net.applied = 0;
       poll();
     }
 
@@ -758,24 +759,45 @@ PlayBox.register({
         S.hands[0].length, S.hands[1].length, S.hands[2].length, S.hands[3].length].join('|');
     }
 
-    /* إعادة بناء الحالة من السجل من الأول — أضمن من مطاردة سبب كل رفض */
-    function rebuildFrom(log) {
+    /* إعادة بناء الحالة من السجل من الأول — بنستخدمها مع كل تحديث، مفيش حالة محلية متزايدة */
+    function validState() {
+      if (S.phase === 'bid' || S.phase === 'trump' || S.phase === 'play') {
+        if (!(S.turn >= 0 && S.turn <= 3)) return false;
+        if (!(S.bidder >= 0 && S.bidder <= 3)) return false;
+      }
+      var total = S.hands[0].length + S.hands[1].length + S.hands[2].length + S.hands[3].length + S.trick.length;
+      if (S.phase === 'play' && total !== 52) return false;
+      return true;
+    }
+
+    function replayFrom(log) {
+      var prev = JSON.parse(JSON.stringify(S));
+      var prevOver = over;
       net.rebuilding = true;
+      var ok = false;
       try {
         over = false; busy = false;
         newMatch();
-        net.applied = 0;
         for (var i = 0; i < log.length; i++) {
           var a = log[i];
-          net.applied = a.n || net.applied;
           busy = false;
-          try { applyAction(a); } catch (e) { console.warn('PB tarneeb rebuild skip', a.k, a.n, e && e.message); }
+          try { applyAction(a); } catch (e) { console.warn('PB tarneeb replay skip', a.k, a.n, e && e.message); }
         }
-      } catch (e) { console.warn('PB tarneeb rebuild failed', e && e.message); }
+        ok = validState();
+      } catch (e) { console.warn('PB tarneeb replay failed', e && e.message); ok = false; }
       net.rebuilding = false;
       net.aiWait = false;
+      if (!ok) {
+        S = prev; over = prevOver;
+        net.stale = true;
+        render();
+        return false;
+      }
+      net.stale = false;
+      net.applied = log.length ? (log[log.length - 1].n || 0) : 0;
       render();
       step();
+      return true;
     }
 
     function poll() {
@@ -787,7 +809,6 @@ PlayBox.register({
         if (doc) {
           net.doc = doc;
           net.seats = doc.seats || net.seats;
-          /* لو حد تاني خد مقعدي بالغلط، نرجع ناخد مقعد فاضي لوحدنا */
           if (!net.isHost && net.seats && net.seats.length) {
             var mineNow = -1;
             for (var q = 0; q < 4; q++) if (net.seats[q] && net.seats[q].id === myId()) mineNow = q;
@@ -807,26 +828,8 @@ PlayBox.register({
             showWaiting();
           } else {
             var log = (doc.log || []).slice().sort(function (x, y) { return (x.n || 0) - (y.n || 0); });
-            if (net.forceRebuild) { net.forceRebuild = false; rebuildFrom(log); }
-            else {
-              var drift = false;
-              for (var i = 0; i < log.length; i++) {
-                var a = log[i];
-                var an = a.n || 0;
-                if (an <= net.applied) continue;
-                var before = sig();
-                net.applied = an;
-                try { applyAction(a); } catch (e) { console.warn('PB tarneeb rejected', a.k, an, e && e.message); }
-                if (sig() === before) {
-                  console.warn('PB tarneeb drift at', a.k, an, 'seat', a.s);
-                  drift = true;
-                  break;
-                }
-              }
-              net.aiWait = false;
-              if (drift) { rebuildFrom(log); }
-              else { step(); }
-            }
+            replayFrom(log);
+            if (net.stale) netEl.innerHTML = '<div class="chcard" style="padding:8px 12px;margin:0"><div class="chlbl" style="margin:0">بحدث… استنى لحظة</div></div>';
           }
         }
         net.pollT = setTimeout(poll, 4500);
