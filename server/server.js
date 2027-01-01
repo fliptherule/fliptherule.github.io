@@ -105,6 +105,20 @@ async function putInbox(code, items) {
   return mPut('inbox-' + code, { to: code, items: items.slice(-40), updated: Date.now() });
 }
 
+async function ensurePlayer(code, name) {
+  try {
+    let p = await getPlayer(code);
+    if (!p) {
+      p = { code: code, name: name || 'ضيف', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [], updated: Date.now(), v: 1 };
+      await putPlayer(p);
+    }
+    return p;
+  } catch (e) {
+    console.error('ensurePlayer failed', code, String(e && e.message || e));
+    return null;
+  }
+}
+
 function publicCard(p) {
   return { code: p.code, name: p.name, lvl: p.lvl, pts: p.pts, wins: p.wins, updated: p.updated };
 }
@@ -118,12 +132,11 @@ async function handle(path, body, req) {
     const code = clean(body.code, 32).toUpperCase();
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
     if (!rate('s:' + ip, 30, 60000)) return { status: 429, json: { error: 'slow-down' } };
-    let p = await getPlayer(code);
-    if (!p) {
-      p = { code: code, name: clean(body.name, 14) || 'ضيف', lvl: 1, pts: 0, wins: 0, friends: [], blocked: [], updated: Date.now(), v: 1 };
-      await putPlayer(p);
-    }
-    return { status: 200, json: { token: makeToken(code), me: publicCard(p), friends: p.friends || [], blocked: p.blocked || [] } };
+    /* التوكن بيتولد من غير ما نستنى قراءة سجل اللاعب — السجل بيتقري في الخلفية */
+    const nm = clean(body.name, 14) || 'ضيف';
+    const token = makeToken(code);
+    ensurePlayer(code, nm).catch(function () {});
+    return { status: 200, json: { token: token, me: { code: code, name: nm, lvl: 1, pts: 0, wins: 0, updated: Date.now() }, friends: [], blocked: [], lazy: true } };
   }
 
   const code = readToken((req.headers.authorization || '').replace(/^Bearer /, ''));
@@ -306,11 +319,15 @@ const server = http.createServer(function (req, res) {
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch (e) { body = {}; }
     const path = (req.url || '/').split('?')[0].replace(/\/+$/, '') || '/';
+    const t0 = Date.now();
+    const tag = (body && body.code) ? String(body.code).slice(0, 12) : ((body && body.ns) ? body.ns + ':' + String(body.code || '') : '');
     try {
       const out = await handle(path, body, req);
+      console.log(path + ' ' + out.status + ' ' + (Date.now() - t0) + 'ms ' + tag + (out.json && out.json.error ? ' ' + out.json.error : ''));
       res.writeHead(out.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(out.json));
     } catch (e) {
+      console.log(path + ' 502 ' + (Date.now() - t0) + 'ms ' + tag + ' ' + String(e.message || e));
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'upstream', detail: String(e.message || e) }));
     }
