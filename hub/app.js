@@ -8,8 +8,8 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.0722';
-  var BUILT_AT = '2027-01-01 07:22';
+  var BUILD = 'v2027.01.01.0726';
+  var BUILT_AT = '2027-01-01 07:26';
 
   var CUBE_ART =
     '<svg viewBox="0 0 160 100" aria-hidden="true">' +
@@ -960,7 +960,7 @@
         '</div>' +
         '<div class="fmsg bad" id="friendMsg" hidden></div>' +
         '<div class="srvnote" style="margin:8px 0 0">الطلب بيوصل لجهاز صاحبك، وهو مش هيعرف بيه غير لما يفتح التطبيق — مفيش إشعارات فورية.</div>' +
-        '<div class="srvnote" style="margin:6px 0 0;color:#FFB4A8">تنبيه: البيانات دي محفوظة على خدمة تخزين مجانية من غير حماية بكلمة سر — أي حد يعرف الكود بتاعك يقدر يقرا اسمك ومستواك ونقاطك. متحطش اسمك الحقيقي لو مش عايز.</div>' +
+        '<div class="srvnote" style="margin:6px 0 0">بياناتك بتتحفظ على خدمة تخزين، والمفتاح عند سيرفر PlayBox بس — محدش يقدر يقرا أو يعدل سجلك من غير جلسة بتاعتك.</div>' +
       '</div>' +
       requestsHTML() +
       invitesHTML() +
@@ -1039,7 +1039,10 @@
         var item = (state.social.inReq || []).filter(function (x) { return x.from && x.from.code === code; })[0];
         if (!item) return;
         b.disabled = true;
-        acceptRequest(item).then(function () { toast('اتقبل — بقيتوا أصدقاء'); render('friends'); });
+        acceptRequest(item).then(function () {
+          toast('اتقبل — بقيتوا أصدقاء');
+          refreshFriends().then(function () { render('friends'); });
+        });
       });
     });
     view.querySelectorAll('[data-frej]').forEach(function (b) {
