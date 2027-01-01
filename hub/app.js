@@ -807,6 +807,7 @@
           return { status: 503, json: { error: 'store-down' } };
         }
         if (res.status === 401) {
+          if (res.json && res.json.error === 'revoked') toast('جلستك اتقفلت — بنعيد الدخول تلقائي');
           state.token = ''; save();
           return ensureSession().then(function (ok2) {
             if (!ok2) { sessionFail(); return res; }
@@ -1406,6 +1407,7 @@
         '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب على الجهاز ده' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<p class="linknote">لو ربطت حساب: نتايجك وماتشاتك بتتنقل كلها، والعملات وXP بياخدوا الرقم الأعلى بين الحساب والضيف — مش المجموع، عشان مفيش مكافآت تتضاعف.</p>' +
         '<div class="idrow"><span>كود اللاعب</span><b>' + state.player.id.toUpperCase() + '</b></div>' +
+        '<button class="btn ghost" style="margin-top:10px" id="revokeBtn">إنهاء كل الجلسات على الأجهزة التانية</button>' +
       '</div>' +
       '<div class="sec"><h2>آخر الماتشات</h2><span style="font-size:11.5px;color:var(--muted-2)">آخر ٨</span></div>' +
       matchesList() +
@@ -1493,6 +1495,19 @@
       lbox.hidden = !lbox.hidden;
       var ai = document.getElementById('linkAcc');
       if (ai && !lbox.hidden) ai.focus();
+    });
+    var rvk = document.getElementById('revokeBtn');
+    if (rvk) rvk.addEventListener('click', function () {
+      rvk.disabled = true;
+      withSession('/session/revoke', {}).then(function (res) {
+        rvk.disabled = false;
+        if (res && res.json && res.json.token) {
+          state.token = res.json.token; state.tokenFor = myCode(); save();
+          toast('اتعمل — أي جهاز تاني كان داخل بحسابك خرج بره');
+        } else {
+          toast('مش قادر دلوقتي — اتأكد من النت وجرب تاني');
+        }
+      });
     });
     var lc = document.getElementById('linkCancel');
     if (lc && lbox) lc.addEventListener('click', function () { lbox.hidden = true; });
