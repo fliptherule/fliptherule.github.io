@@ -309,12 +309,12 @@ async function handle(path, body, req) {
   /* ---------------- غرف اللعب: كلها بتمر من هنا ---------------- */
   if (path.indexOf('/room/') === 0) {
     const ns = clean(body.ns, 10) || 'hub';
-    const code = clean(body.code, 12).toUpperCase();
+    const rc = clean(body.code, 12).toUpperCase();
     if (!ROOM_NS[ns]) return { status: 400, json: { error: 'bad-ns' } };
-    if (!ROOM_CODE.test(code)) return { status: 400, json: { error: 'bad-code' } };
+    if (!ROOM_CODE.test(rc)) return { status: 400, json: { error: 'bad-code' } };
     const which = path.slice(6);
     if (which === 'get') {
-      const r = await roomReq(ns, 'room-' + code, 'GET');
+      const r = await roomReq(ns, 'room-' + rc, 'GET');
       if (r.status !== 200 || !r.json) return { status: 404, json: null };
       const d = r.json;
       const members = Array.isArray(d.members) ? d.members : [];
@@ -324,14 +324,14 @@ async function handle(path, body, req) {
       const iv = clean(body.iv, 32);
       if (!d.invite || !iv || iv !== d.invite) return { status: 403, json: { error: 'not-a-member' } };
       if (d.started || !free) return { status: 403, json: { error: 'not-a-member' } };
-      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: code } };
+      return { status: 200, json: { g: d.g, kind: d.kind, host: d.host, seats: seats, started: false, joinOnly: true, code: rc } };
     }
     if (which === 'put' || which === 'create') {
       const doc = body.doc;
       if (!doc || typeof doc !== 'object') return { status: 400, json: { error: 'bad-doc' } };
       const raw = JSON.stringify(doc);
       if (raw.length > 32000) return { status: 413, json: { error: 'doc-too-big' } };
-      const cur = await roomReq(ns, 'room-' + code, 'GET');
+      const cur = await roomReq(ns, 'room-' + rc, 'GET');
       const exists = cur.status === 200 && cur.json;
       if (exists) {
         const members = Array.isArray(cur.json.members) ? cur.json.members.slice() : [];
@@ -350,26 +350,26 @@ async function handle(path, body, req) {
         doc.owner = code;
         doc.members = [code];
       }
-      const r = await roomReq(ns, 'room-' + code, 'POST', doc);
+      const r = await roomReq(ns, 'room-' + rc, 'POST', doc);
       return { status: r.status, json: { ok: r.status === 200 } };
     }
     if (which === 'append') {
       const seat = Number(body.seat);
       const act = body.act;
       if (!(seat >= 0 && seat <= 3) || !act || typeof act !== 'object') return { status: 400, json: { error: 'bad-act' } };
-      const rg = await roomReq(ns, 'room-' + code, 'GET');
+      const rg = await roomReq(ns, 'room-' + rc, 'GET');
       if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
       const mem = Array.isArray(rg.json.members) ? rg.json.members : [];
       if (mem.indexOf(code) < 0) return { status: 403, json: { error: 'not-a-member' } };
       /* الترتيب المضمون: كل غرفة عندها Durable Object واحد بيوزّع الأرقام لوحده */
       if (env && env.ROOM_SEQ) {
         try {
-          const id = env.ROOM_SEQ.idFromName(ns + ':' + code);
+          const id = env.ROOM_SEQ.idFromName(ns + ':' + rc);
           const stub = env.ROOM_SEQ.get(id);
           const r = await stub.fetch('https://room-seq/append', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ns: ns, code: code, seat: seat, act: act })
+            body: JSON.stringify({ ns: ns, code: rc, seat: seat, act: act })
           });
           const j = await r.json().catch(function () { return null; });
           if (j) return { status: r.status, json: j };
@@ -378,13 +378,13 @@ async function handle(path, body, req) {
           console.error('seq failed, falling back to local lock', String(e && e.message || e));
         }
       }
-      return await appendRoom(ns, code, seat, act);
+      return await appendRoom(ns, rc, seat, act);
     }
     if (which === 'del') {
-      const rg = await roomReq(ns, 'room-' + code, 'GET');
+      const rg = await roomReq(ns, 'room-' + rc, 'GET');
       if (rg.status !== 200 || !rg.json) return { status: 404, json: { error: 'no-room' } };
       if (rg.json.owner && rg.json.owner !== code) return { status: 403, json: { error: 'not-owner' } };
-      await roomReq(ns, 'room-' + code, 'DELETE');
+      await roomReq(ns, 'room-' + rc, 'DELETE');
       return { status: 200, json: { ok: true } };
     }
     return { status: 404, json: { error: 'not-found' } };
