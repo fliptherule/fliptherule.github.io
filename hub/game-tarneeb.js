@@ -183,6 +183,7 @@ PlayBox.register({
 
     function doBid(seat, val) {
       if (S.phase !== 'bid') return;
+      if (seat !== 0) pushAi({ k: 'bid', s: srvSeat(seat), v: val });
       if (val > 0) {
         S.highBid = val; S.highBidder = seat;
         S.log.push(SEATS[seat] + ' طلب ' + val);
@@ -233,6 +234,7 @@ PlayBox.register({
     }
     function chooseTrump(seat, suit) {
       if (S.phase !== 'trump' || S.declarer !== seat) return;
+      if (seat !== 0) pushAi({ k: 'trump', s: srvSeat(seat), su: suit });
       S.trump = suit;
       S.phase = 'play';
       S.leader = seat;
@@ -264,6 +266,7 @@ PlayBox.register({
 
     function playCard(seat, card) {
       if (S.phase !== 'play' || S.turn !== seat || busy || S.trick.length >= 4) return false;
+      if (seat !== 0) pushAi({ k: 'play', s: srvSeat(seat), c: { r: card.r, s: card.s } });
       var legal = legalCards(seat);
       var ok = legal.some(function (c) { return c.r === card.r && c.s === card.s; });
       if (!ok) return false;
@@ -607,6 +610,10 @@ PlayBox.register({
     function myName() { var r = R(); return r && r.me ? r.me.name : 'لاعب'; }
     /* السيرفر بيرجّع المعرّفات بأحرف كبيرة في وضع المعرّف العام — المقارنة لازم تتجاهل حالة الأحرف */
     function sameId(a, b) { return String(a || '').toUpperCase() === String(b || '').toUpperCase(); }
+    /* المقعد اللي بيتسجل على السيرفر = المقعد المحلي + مقعدي أنا (السيرفر بيرقّم من صاحب الغرفة) */
+    function srvSeat(localSeat) { return ((localSeat || 0) + (net.mySeat || 0)) % 4; }
+    /* حركات الكمبيوتر لازم تتبعت للسيرفر كمان، وإلا المحرك على السيرفر بيقف عند أول مقعد فاضي */
+    function pushAi(a) { if (net.on && !net.rebuilding && !net.stale) pushAction(a); }
 
     function seatName(i) {
       var w = net.seats[i];
