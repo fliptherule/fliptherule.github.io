@@ -1,4 +1,4 @@
-const CACHE = 'playbox-v8';
+const CACHE = 'playbox-v9';
 const ASSETS = [
   './', './index.html',
   './app.css', './fonts.css', './app.js',
