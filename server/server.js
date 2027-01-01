@@ -172,21 +172,45 @@ async function handle(path, body, req) {
     const box = await getInbox(code);
     const item = box.items.filter(function (it) { return it.k === 'req' && it.from && it.from.code === from; })[0];
     if (!item) return { status: 404, json: { error: 'no-request' } };
+
+    if (path === '/friend/reject') {
+      box.items = box.items.filter(function (it) { return it !== item; });
+      await putInbox(code, box.items);
+      return { status: 200, json: { ok: true, rejected: true } };
+    }
+
+    /* القبول لازم يكون ذرّي: نكتب عند الطرف التاني الأول، ولو كتابتنا فشلت نرجّع اللي كتبناه */
+    const other = await getPlayer(from);
+    if (!other) return { status: 404, json: { error: 'no-player' } };
+    other.friends = other.friends || [];
+    const otherHad = other.friends.indexOf(code) >= 0;
+    let wroteOther = false;
+    try {
+      if (!otherHad) { other.friends.push(code); await putPlayer(other); wroteOther = true; }
+    } catch (e) {
+      return { status: 502, json: { error: 'partial-write', side: 'other', retry: true } };
+    }
+    try {
+      if (process.env.FAIL_SECOND_WRITE === '1') throw new Error('injected-second-write-failure');
+      if (me.friends.indexOf(from) < 0) { me.friends.push(from); await putPlayer(me); }
+    } catch (e) {
+      if (wroteOther) {
+        try { other.friends = other.friends.filter(function (c) { return c !== code; }); await putPlayer(other); }
+        catch (e2) { /* rollback failed: the retry below will finish the job */ }
+      }
+      return { status: 502, json: { error: 'partial-write', side: 'me', retry: true } };
+    }
+    /* الاتنين اتكتبوا — نشيل الطلب من الصندوق ونبعت إشعار القبول */
     box.items = box.items.filter(function (it) { return it !== item; });
     await putInbox(code, box.items);
-    if (path === '/friend/reject') return { status: 200, json: { ok: true, rejected: true } };
-
-    if (me.friends.indexOf(from) < 0) me.friends.push(from);
-    await putPlayer(me);
-    const other = await getPlayer(from);
-    if (other) {
-      other.friends = other.friends || [];
-      if (other.friends.indexOf(code) < 0) other.friends.push(code);
-      await putPlayer(other);
+    try {
       const ob = await getInbox(from);
-      ob.items.push({ id: 'acc-' + code + '-' + Date.now(), k: 'acc', from: publicCard(me), at: Date.now() });
-      await putInbox(from, ob.items);
-    }
+      const already = ob.items.some(function (it) { return it.k === 'acc' && it.from && it.from.code === code; });
+      if (!already) {
+        ob.items.push({ id: 'acc-' + code + '-' + Date.now(), k: 'acc', from: publicCard(me), at: Date.now() });
+        await putInbox(from, ob.items);
+      }
+    } catch (e) { /* الإشعار مش حرج: الصداقة اتكتبت عند الطرفين */ }
     return { status: 200, json: { ok: true, accepted: true } };
   }
 
