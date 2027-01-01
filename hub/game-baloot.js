@@ -256,6 +256,7 @@ PlayBox.register({
 
     function endMatch() {
       over = true;
+      try { var R9 = R(); if (R9 && R9.matchRoom && net.on && net.code) R9.matchRoom(net.code, 'baloot', 'hub'); } catch (e) {}
       render();
       if (!net.on && !net.rebuilding) setTimeout(showEnd, 600);
     }
@@ -388,10 +389,10 @@ PlayBox.register({
 
     function pushAction(a) {
       var r = R();
-      if (!r || !net.on || !r.append || net.rebuilding) return;
+      if (!r || !net.on || !r.act || net.rebuilding) return;
       var seat = (a.s === undefined || a.s === null) ? net.mySeat : a.s;
-      r.append(net.code, seat, a, 'hub').then(function (res) {
-        if (!res || res.status !== 200 || !res.json || !res.json.ok) { api.toast('الحركة مابعتتش — جرّب تاني'); return; }
+      r.act(net.code, 'baloot', a, 'hub').then(function (res) {
+        if (!res || !res.ok) { api.toast('الحركة مابعتتش — جرّب تاني'); return; }
         setTimeout(poll, 250);
       }).catch(function () { api.toast('الحركة مابعتتش — جرّب تاني'); });
     }
