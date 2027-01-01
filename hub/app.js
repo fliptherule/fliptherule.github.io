@@ -1579,10 +1579,25 @@
             ov2.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:360px;width:100%;text-align:center;color:#fff">' +
               '<div style="font-size:17px;font-weight:700;margin-bottom:8px">احفظ كود الاسترجاع ده</div>' +
               '<div style="font-size:13px;opacity:.8;line-height:1.7;margin-bottom:12px">هيتعرض مرة واحدة بس. لو نسيت الرقم السري، بيه تحدد رقم جديد.</div>' +
-              '<div style="font-size:22px;letter-spacing:3px;background:#1a1330;padding:12px;border-radius:12px;margin-bottom:14px">' + esc(rec) + '</div>' +
-              '<button id="recOk" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">حفظته، تمام</button>' +
+              '<div style="font-size:22px;letter-spacing:3px;background:#1a1330;padding:12px;border-radius:12px;margin-bottom:10px">' + esc(rec) + '</div>' +
+              '<button id="recCopy" style="width:100%;padding:11px;border-radius:12px;border:1px solid #4b3a7a;background:transparent;color:#d9ccff;font-size:14px;margin-bottom:12px">انسخ الكود</button>' +
+              '<label style="display:flex;align-items:center;gap:8px;justify-content:center;font-size:13.5px;margin-bottom:12px"><input type="checkbox" id="recChk" style="width:18px;height:18px" /> أنا حفظت الكود في مكان آمن</label>' +
+              '<button id="recOk" disabled style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700;opacity:.5">تمام</button>' +
+              '<div style="font-size:11.5px;opacity:.6;margin-top:10px">الكود مش هيظهر تاني بعد كده</div>' +
               '</div>';
             document.body.appendChild(ov2);
+            var chk = ov2.querySelector('#recChk');
+            var okB = ov2.querySelector('#recOk');
+            chk.addEventListener('change', function () {
+              okB.disabled = !chk.checked;
+              okB.style.opacity = chk.checked ? '1' : '.5';
+            });
+            ov2.querySelector('#recCopy').addEventListener('click', function () {
+              try {
+                if (navigator.clipboard) navigator.clipboard.writeText(rec).then(function () { toast('الكود اتنسخ'); }, function () { toast('مش عارف أنسخ — اكتبه بإيدك'); });
+                else toast('الكود: ' + rec);
+              } catch (e) { toast('مش عارف أنسخ — اكتبه بإيدك'); }
+            });
             ov2.querySelector('#recOk').addEventListener('click', function () { ov2.remove(); render('profile'); });
           } else {
             done(false, (res && res.json && res.json.error === 'bad-pin-format') ? 'الرقم لازم يكون من ٤ لـ٦ أرقام' : 'مش قادر دلوقتي — جرب تاني');
