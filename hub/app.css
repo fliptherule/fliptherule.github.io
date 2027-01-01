@@ -88,7 +88,7 @@ h1,h2,h3,h4,p{margin:0}
 .coins .c{width:16px;height:16px;border-radius:50%;background:linear-gradient(180deg,var(--accent-2),var(--accent));display:grid;place-items:center;font-size:9px;color:#3B2500;font-weight:800}
 
 /* ---------- layout ---------- */
-.view{padding:6px 14px calc(var(--tab-h) + 26px);max-width:620px;margin:0 auto}
+.view{padding:6px 14px calc(var(--tab-h) + 52px);max-width:620px;margin:0 auto}
 .screen-title{font-size:22px;font-weight:700;margin:8px 2px 14px}
 .sec{display:flex;align-items:center;justify-content:space-between;margin:22px 2px 11px}
 .sec h2{font-size:15.5px;font-weight:700}
