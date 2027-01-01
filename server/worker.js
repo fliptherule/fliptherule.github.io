@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.251000';
+const BUILD = '2027.01.01.252000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1103,16 +1103,42 @@ document.getElementById('go').onclick=function(){
   .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});})
   .then(function(x){
     b.disabled=false;
-    if(x.s!==200||!x.j.token){document.getElementById('msg').textContent=(x.j&&x.j.error==='locked')?'محاولات كتير — استنى شوية':(x.j&&x.j.error==='mismatch')?'الكلمتين مش زي بعض':(x.j&&x.j.error==='short')?'كلمة السر قصيرة — ٨ حروف على الأقل':'كلمة السر غلط';return;}
+    if(x.s!==200||!x.j.token){
+      var e=(x.j&&x.j.error)||'';
+      var why=e==='locked'?'محاولات كتير — استنى ١٠ دقايق وجرب تاني'
+        :e==='mismatch'?'الخانتين مش زي بعض — اكتب نفس الكلمة في الاتنين'
+        :e==='short'?'كلمة السر قصيرة — ٨ حروف على الأقل'
+        :e==='already-set'?'كلمة السر الإدارية اتحددت قبل كده — ادخل بيها من صفحة الدخول'
+        :e==='bad-token'?'رابط التهيئة مش صح أو اتستخدم قبل كده'
+        :e==='setup-expired'?'رابط التهيئة انتهت صلاحيته — اطلب رابط جديد'
+        :e==='setup-disabled'?'التهيئة مقفولة — اطلب رابط جديد'
+        :e==='bad-pass'?'كلمة السر غلط'
+        :e==='no-token'?'لازم تدخل الأول'
+        :'مش قادر أحفظ — جرب تاني';
+      document.getElementById('msg').textContent=why;return;}
     T=x.j.token; document.getElementById('p1').value=''; document.getElementById('p2').value='';
     document.getElementById('hint').textContent='الأكواد — كل كود يظهر مرة واحدة بس.';
     return fetch('/admin/list',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:T})}).then(function(r){return r.json();}).then(function(j){
       var el=document.getElementById('out');
       if(!j.codes||!j.codes.length){el.textContent='مفيش أكواد';return;}
       el.innerHTML=j.codes.map(function(c){
-        return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid #3a2b62;padding:6px 0">'
-          +'<b style="direction:ltr">'+c.value+'</b><span style="opacity:.7;font-size:12px">'+(c.state==='new'?'جديد — اتكشف دلوقتي':(c.state==='revealed'?'اتكشف قبل كده':(c.state==='used'?'اتستخدم':'—')))+'</span></div>';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3a2b62;padding:6px 0">'
+          +'<b style="direction:ltr" id="v-'+c.code+'">•••••</b>'
+          +'<span style="opacity:.7;font-size:12px">'+(c.state==='used'?'اتستخدم':(c.state==='revealed'?'اتكشف قبل كده':'جديد'))+'</span>'
+          +(c.state==='used'?'':'<button data-rv="'+c.code+'" style="padding:6px 10px;border-radius:9px;border:0;background:#7B3FF2;color:#fff;font-size:12px">اكشف</button>')
+          +'</div>';
       }).join('');
+      el.querySelectorAll('[data-rv]').forEach(function(b){
+        b.onclick=function(){
+          var c=b.getAttribute('data-rv');
+          fetch('/admin/list',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:T,code:c})})
+          .then(function(r){return r.json();})
+          .then(function(o){
+            if(o&&o.value){document.getElementById('v-'+c).textContent=o.value;b.remove();}
+            else{b.textContent='مش متاح';}
+          });
+        };
+      });
     });
   }).catch(function(){b.disabled=false;document.getElementById('msg').textContent='مش قادر أوصل للسيرفر';});
 };
@@ -1243,15 +1269,22 @@ document.getElementById('go').onclick=function(){
       const sig3 = await sha256hex('admin|' + exp3 + '|' + SERVER_SECRET);
       if (sig3 !== parts[2] || !(exp3 > Date.now())) return { status: 403, json: { error: 'bad-token' } };
       await ensureBetaSchema();
-      const rows = await q('SELECT code, created, revealed_at, used_at FROM invites ORDER BY created ASC');
+      const wantCode = clean(body.code, 24).toUpperCase();
+      if (wantCode) {
+        /* الكشف بضغطة صريحة على كود واحد بس */
+        const one = await q("SELECT code, used_at, revealed_at FROM invites WHERE code=? AND code NOT LIKE 'TST%'", [wantCode]);
+        if (!one || !one.length) return { status: 404, json: { error: 'no-code' } };
+        if (one[0].used_at) return { status: 409, json: { error: 'used' } };
+        await q('UPDATE invites SET revealed_at=? WHERE code=?', [Date.now(), wantCode]);
+        await logEvent('invite-revealed', '', 'one-time');
+        return { status: 200, json: { code: wantCode, value: wantCode } };
+      }
+      const rows = await q("SELECT code, created, revealed_at, used_at FROM invites WHERE code NOT LIKE 'TST%' ORDER BY created ASC");
       const out = [];
       for (let i = 0; i < (rows || []).length; i++) {
         const r = rows[i];
-        if (r.used_at) { out.push({ value: '•••••', state: 'used' }); continue; }
-        if (r.revealed_at) { out.push({ value: '•••••', state: 'revealed' }); continue; }
-        await q('UPDATE invites SET revealed_at=? WHERE code=? AND revealed_at IS NULL', [Date.now(), r.code]);
-        await logEvent('invite-revealed', '', 'one-time');
-        out.push({ value: r.code, state: 'new' });
+        const st = r.used_at ? 'used' : (r.revealed_at ? 'revealed' : 'new');
+        out.push({ code: r.code, state: st });
       }
       return { status: 200, json: { codes: out } };
     }
