@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.236000';
+const BUILD = '2027.01.01.237000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1006,32 +1006,51 @@ async function handle(path, body, req) {
     return { status: 200, json: { ok: true, token: await makeToken(rc0, rp.tv), me: selfCard(rp) } };
   }
 
-  /* ---------- صفحة توزيع الأكواد: على السيرفر، محمية بحساب صاحب اللعبة + PIN ---------- */
-  if (path === '/admin') {
-    const html = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+  /* ---------- صفحة توزيع الأكواد: كلمة سر إدارية مستقلة، مش مرتبطة بأي حساب لاعب ---------- */
+  if (path === '/admin' || path === '/admin/login' || path === '/admin/setup' || path === '/admin/list') {
+    const hasAdmin = !!(await getFlag('admin_hash'));
+    const startedAt = Number(await getFlag('admin_setup_start') || 0);
+    const SETUP_WINDOW = 30 * 60000;
+    if (!hasAdmin && !startedAt) await setFlag('admin_setup_start', String(Date.now()));
+    const setupOpen = !hasAdmin && startedAt && (Date.now() - (startedAt || Date.now())) < SETUP_WINDOW;
+    const minutesLeft = setupOpen ? Math.max(0, Math.ceil((SETUP_WINDOW - (Date.now() - startedAt)) / 60000)) : 0;
+
+    if (path === '/admin') {
+      const page = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>PlayBox · توزيع الأكواد</title>
 <body style="background:#140b2a;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;margin:0;padding:24px">
 <div style="max-width:420px;margin:40px auto;background:#241a44;border-radius:18px;padding:22px">
 <div style="font-size:20px;font-weight:800;margin-bottom:6px">توزيع أكواد الدعوة</div>
-<div style="font-size:13px;opacity:.75;margin-bottom:16px">دخول صاحب الحساب بس — كود الحساب والرقم السري.</div>
-<input id="ac" placeholder="كود الحساب" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;direction:ltr;margin-bottom:10px">
-<input id="pn" placeholder="الرقم السري" inputmode="numeric" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;letter-spacing:4px;margin-bottom:12px">
-<button id="go" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">دخول</button>
+<div id="hint" style="font-size:13px;opacity:.75;margin-bottom:16px"></div>
+<input id="p1" type="password" placeholder="كلمة السر الإدارية" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;margin-bottom:10px">
+<input id="p2" type="password" placeholder="أعد كتابة كلمة السر" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;margin-bottom:12px;display:none">
+<button id="go" style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700"></button>
 <div id="msg" style="color:#ff9a9a;font-size:13px;margin-top:10px;min-height:18px"></div>
 <div id="out" style="margin-top:14px;font-size:14px;line-height:2"></div>
 <script>
-var T='';
+var MODE='', T='';
+fetch('/admin/info').then(function(r){return r.json();}).then(function(j){
+  if(j.setupOpen){MODE='setup';document.getElementById('hint').textContent='أول مرة: اختار كلمة سر إدارية. عندك '+j.minutesLeft+' دقيقة.';document.getElementById('p2').style.display='block';document.getElementById('go').textContent='احفظ كلمة السر';}
+  else if(j.hasAdmin){MODE='login';document.getElementById('hint').textContent='ادخل بكلمة السر الإدارية.';document.getElementById('go').textContent='دخول';}
+  else {MODE='closed';document.getElementById('hint').textContent='مدة التهيئة خلصت. لازم إعادة تفعيل من صاحب اللعبة.';document.getElementById('go').textContent='مقفول';document.getElementById('go').disabled=true;}
+}).catch(function(){document.getElementById('hint').textContent='مش قادر أوصل للسيرفر';});
 document.getElementById('go').onclick=function(){
-  var b=this; b.disabled=true; document.getElementById('msg').textContent='';
-  fetch('/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('ac').value,pin:document.getElementById('pn').value})})
+  var b=this; if(MODE==='closed') return;
+  var p1=document.getElementById('p1').value, p2=document.getElementById('p2').value;
+  var url = MODE==='setup' ? '/admin/setup' : '/admin/login';
+  var body = MODE==='setup' ? {pass:p1, pass2:p2} : {pass:p1};
+  document.getElementById('msg').textContent='';
+  b.disabled=true;
+  fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});})
   .then(function(x){
     b.disabled=false;
-    if(x.s!==200||!x.j.token){document.getElementById('msg').textContent=(x.j&&x.j.error==='forbidden')?'الحساب ده مش صاحب اللعبة':'الكود أو الرقم السري غلط';return;}
-    T=x.j.token;
+    if(x.s!==200||!x.j.token){document.getElementById('msg').textContent=(x.j&&x.j.error==='locked')?'محاولات كتير — استنى شوية':(x.j&&x.j.error==='mismatch')?'الكلمتين مش زي بعض':(x.j&&x.j.error==='short')?'كلمة السر قصيرة — ٨ حروف على الأقل':'كلمة السر غلط';return;}
+    T=x.j.token; document.getElementById('p1').value=''; document.getElementById('p2').value='';
+    document.getElementById('hint').textContent='الأكواد — كل كود يظهر مرة واحدة بس.';
     return fetch('/admin/list',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:T})}).then(function(r){return r.json();}).then(function(j){
       var el=document.getElementById('out');
-      if(!j.codes){el.textContent='مفيش أكواد';return;}
+      if(!j.codes||!j.codes.length){el.textContent='مفيش أكواد';return;}
       el.innerHTML=j.codes.map(function(c){
         return '<div style="display:flex;justify-content:space-between;border-bottom:1px solid #3a2b62;padding:6px 0">'
           +'<b style="direction:ltr">'+c.value+'</b><span style="opacity:.7;font-size:12px">'+(c.state==='new'?'جديد — اتكشف دلوقتي':(c.state==='revealed'?'اتكشف قبل كده':(c.state==='used'?'اتستخدم':'—')))+'</span></div>';
@@ -1040,51 +1059,72 @@ document.getElementById('go').onclick=function(){
   }).catch(function(){b.disabled=false;document.getElementById('msg').textContent='مش قادر أوصل للسيرفر';});
 };
 </script></div></body></html>`;
-    return { status: 200, raw: html, type: 'text/html; charset=utf-8' };
-  }
+      return { status: 200, raw: page, type: 'text/html; charset=utf-8' };
+    }
 
-  if (path === '/admin/login') {
-    const ac = clean(body.code, 32).toUpperCase();
-    const pin = String(body.pin || '');
-    const ipA = ip;
-    if (!(await rateDb('adm:' + ipA, 10, 600000))) return { status: 429, json: { error: 'slow-down' } };
-    const ap = await getPlayer(ac);
-    const adminH = await getFlag('admin_handle');
-    let ok = false;
-    if (ap && ap.pin && adminH && String(ap.handle || '').toUpperCase() === String(adminH).toUpperCase()) {
-      ok = await verifyPinRec(ap.pin, pin, ac);
-    } else if (ap) {
-      await new Promise(function (r) { setTimeout(r, 400); });
+    if (path === '/admin/info') {
+      return { status: 200, json: { hasAdmin: hasAdmin, setupOpen: !!setupOpen, minutesLeft: minutesLeft } };
     }
-    if (!ok) {
-      await logEvent('admin-login-fail', ac, 'ip:' + ipA);
-      return { status: 403, json: { error: ap && adminH && String(ap.handle || '').toUpperCase() === String(adminH).toUpperCase() ? 'bad-pin' : 'forbidden' } };
-    }
-    await logEvent('admin-login-ok', ac, 'ip:' + ipA);
-    const exp = Date.now() + 30 * 60000;
-    const sig = await sha256hex(ac + '|' + exp + '|' + SERVER_SECRET);
-    return { status: 200, json: { token: ac + '.' + exp + '.' + sig } };
-  }
 
-  if (path === '/admin/list') {
-    const t = String(body.t || '');
-    const parts = t.split('.');
-    if (parts.length !== 3) return { status: 403, json: { error: 'no-token' } };
-    const ac2 = parts[0], exp2 = Number(parts[1]);
-    const sig2 = await sha256hex(ac2 + '|' + exp2 + '|' + SERVER_SECRET);
-    if (sig2 !== parts[2] || !(exp2 > Date.now())) return { status: 403, json: { error: 'bad-token' } };
-    await ensureBetaSchema();
-    const rows = await q('SELECT code, created, revealed_at, used_at FROM invites ORDER BY created ASC');
-    const out = [];
-    for (let i = 0; i < (rows || []).length; i++) {
-      const r = rows[i];
-      if (r.used_at) { out.push({ value: '•••••', state: 'used' }); continue; }
-      if (r.revealed_at) { out.push({ value: '•••••', state: 'revealed' }); continue; }
-      await q('UPDATE invites SET revealed_at=? WHERE code=? AND revealed_at IS NULL', [Date.now(), r.code]);
-      await logEvent('invite-revealed', ac2, 'one-time');
-      out.push({ value: r.code, state: 'new' });
+    if (path === '/admin/setup') {
+      if (hasAdmin) return { status: 403, json: { error: 'already-set' } };
+      if (!setupOpen) return { status: 403, json: { error: 'window-closed' } };
+      const p1 = String(body.pass || ''), p2 = String(body.pass2 || '');
+      if (p1.length < 8) return { status: 400, json: { error: 'short' } };
+      if (p1 !== p2) return { status: 400, json: { error: 'mismatch' } };
+      const salt = randB64(16);
+      const hash = await hashPin(p1, salt, 50000, 'admin');
+      await setFlag('admin_salt', salt);
+      await setFlag('admin_hash', hash);
+      await setFlag('admin_set', String(Date.now()));
+      await logEvent('admin-setup', '', 'ip:' + ip);
+      const exp = Date.now() + 30 * 60000;
+      const sig = await sha256hex('admin|' + exp + '|' + SERVER_SECRET);
+      return { status: 200, json: { token: 'admin.' + exp + '.' + sig } };
     }
-    return { status: 200, json: { codes: out } };
+
+    if (path === '/admin/login') {
+      if (!hasAdmin) return { status: 403, json: { error: 'not-set' } };
+      if (!(await rateDb('adm:' + ip, 5, 600000))) {
+        await logEvent('admin-locked', '', 'ip:' + ip);
+        return { status: 429, json: { error: 'locked' } };
+      }
+      const p = String(body.pass || '');
+      const salt = await getFlag('admin_salt');
+      const hash = await getFlag('admin_hash');
+      let ok = false;
+      try { ok = (await hashPin(p, salt, 50000, 'admin')) === hash; } catch (e) { ok = false; }
+      if (!ok) {
+        await new Promise(function (r) { setTimeout(r, 400); });
+        await logEvent('admin-login-fail', '', 'ip:' + ip);
+        return { status: 403, json: { error: 'bad-pass' } };
+      }
+      await logEvent('admin-login-ok', '', 'ip:' + ip);
+      const exp2 = Date.now() + 30 * 60000;
+      const sig2 = await sha256hex('admin|' + exp2 + '|' + SERVER_SECRET);
+      return { status: 200, json: { token: 'admin.' + exp2 + '.' + sig2 } };
+    }
+
+    if (path === '/admin/list') {
+      const t = String(body.t || '');
+      const parts = t.split('.');
+      if (parts.length !== 3 || parts[0] !== 'admin') return { status: 403, json: { error: 'no-token' } };
+      const exp3 = Number(parts[1]);
+      const sig3 = await sha256hex('admin|' + exp3 + '|' + SERVER_SECRET);
+      if (sig3 !== parts[2] || !(exp3 > Date.now())) return { status: 403, json: { error: 'bad-token' } };
+      await ensureBetaSchema();
+      const rows = await q('SELECT code, created, revealed_at, used_at FROM invites ORDER BY created ASC');
+      const out = [];
+      for (let i = 0; i < (rows || []).length; i++) {
+        const r = rows[i];
+        if (r.used_at) { out.push({ value: '•••••', state: 'used' }); continue; }
+        if (r.revealed_at) { out.push({ value: '•••••', state: 'revealed' }); continue; }
+        await q('UPDATE invites SET revealed_at=? WHERE code=? AND revealed_at IS NULL', [Date.now(), r.code]);
+        await logEvent('invite-revealed', '', 'one-time');
+        out.push({ value: r.code, state: 'new' });
+      }
+      return { status: 200, json: { codes: out } };
+    }
   }
 
   const tok0 = (req.headers.authorization || '').replace(/^Bearer /, '');
