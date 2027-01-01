@@ -253,7 +253,7 @@ PlayBox.register({
     }
 
     function playCard(seat, card) {
-      if (S.phase !== 'play' || S.turn !== seat) return false;
+      if (S.phase !== 'play' || S.turn !== seat || busy || S.trick.length >= 4) return false;
       var legal = legalCards(seat);
       var ok = legal.some(function (c) { return c.r === card.r && c.s === card.s; });
       if (!ok) return false;
@@ -263,8 +263,8 @@ PlayBox.register({
       S.turn = (S.turn + 1) % 4;
       render();
       if (S.trick.length === 4) {
-        busy = true;
-        setTimeout(finishTrick, 750);
+        if (net.on || net.rebuilding) { finishTrick(); }
+        else { busy = true; setTimeout(finishTrick, 750); }
       } else {
         step();
       }
