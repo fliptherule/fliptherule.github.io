@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.262000';
+const BUILD = '2027.01.01.263000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -212,6 +212,23 @@ function ensureRateSchema() {
 }
 
 /* حد الطلبات في D1: زيادة ذرّية واحدة لكل طلب (INSERT ... ON CONFLICT ... RETURNING) */
+/* تثبيت زمن الرد: كل ردود «مش هتدخل من هنا» بتترد بعد نفس المدة بالظبط،
+   عشان محدش يعرف من السرعة إن الكود موجود ولا لأ */
+function padUntil(t0, ms) {
+  const d = ms - (Date.now() - t0);
+  return d > 0 ? new Promise(function (r) { setTimeout(r, d); }) : Promise.resolve();
+}
+/* كود الدعوة صح ولا لأ — من غير ما نستهلكه */
+async function inviteValid(inv) {
+  const ic = clean(inv, 24).toUpperCase();
+  if (!ic) return false;
+  try {
+    await ensureBetaSchema();
+    const r = await q('SELECT code FROM invites WHERE code=? AND used_at IS NULL', [ic]);
+    return !!(r && r.length);
+  } catch (e) { return false; }
+}
+
 /* قراءة العدّاد من غير ما نزوّده — عشان القفل يتحسب على المحاولات الغلط بس */
 async function rlPeek(key, windowMs) {
   try {
@@ -1002,6 +1019,31 @@ async function handle(path, body, req) {
 
   if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ), build: BUILD } };
 
+  /* حساب ضيف جديد: الكود بيتولّد هنا، مش من العميل — عشان /session ما يبقاش فيه
+     أي مسار بيعمل حساب على كود من اختيار الطالب */
+  if (path === '/guest/new') {
+    if (!(await rateDb('gn:' + ip, 10, 3600000))) return { status: 429, json: { error: 'slow-down' } };
+    const nm2 = cleanName(body.name, 14) || 'ضيف';
+    let code2 = '';
+    for (let i = 0; i < 4; i++) {
+      code2 = 'GUEST-' + randCode(8);
+      const dup = await getPlayer(code2);
+      if (!dup) break;
+      code2 = '';
+    }
+    if (!code2) return { status: 503, json: { error: 'try-again' } };
+    const np = await ensurePlayer(code2, nm2);
+    if (!np) return { status: 503, json: { error: 'store-down' } };
+    np.guest = 1;
+    try { await putPlayer(np); } catch (e) {}
+    const dvN = clean(body.dev, 80);
+    if (dvN) {
+      try { await ensureDevSchema(); await q('INSERT INTO devices(code,dev,created,last) VALUES(?,?,?,?) ON CONFLICT(code,dev) DO UPDATE SET last=excluded.last', [code2, await sha256hex(dvN), Date.now(), Date.now()]); } catch (e) {}
+    }
+    await logEvent('guest-new', code2, 'ok');
+    return { status: 200, json: { token: await makeToken(code2, Number(np.tv) || 0), me: selfCard(np), needsPinSetup: false } };
+  }
+
   if (path === '/session') {
     const code = clean(body.code, 32).toUpperCase();
     if (!CODE_RE.test(code)) return { status: 400, json: { error: 'bad-code' } };
@@ -1009,24 +1051,34 @@ async function handle(path, body, req) {
     if (!(await rateDb('s:' + ip, 60, 60000))) return { status: 429, json: { error: 'slow-down' } };
     /* لازم سجل اللاعب يتكتب قبل ما نرجّع توكن — من غيره كل النداءات بعدها هتفشل */
     const nm = cleanName(body.name, 14) || 'ضيف';
-    /* إطلاق محدود: مفيش حساب جديد من غير كود دعوة، والقفل بيتقفل تلقائيًا لو ظهر خلل */
+    const tSess = Date.now();
+    /* رد واحد لكل الحالات اللي مش هتدخل من الجهاز ده — نفس الشكل ونفس الحالة ونفس الزمن،
+       سواء الكود موجود وعليه بيانات أو الكود مش موجود خالص */
+    const NEED_PIN = { status: 200, json: { needPin: true } };
     const existingP = await getPlayer(code);
     let testSignup = false;
-    /* الضيف: جلسة من غير كود دعوة ومن غير قفل التسجيل — الحساب المسجل بس هو اللي بيتطلب له كود */
-    const isGuest = /^GUEST-/i.test(code);
-    if (!existingP && isGuest) {
-      await logEvent('guest-session', code, 'ok');
-    }
-    if (!existingP && !isGuest) {
-      if (!(await regOpen())) return { status: 403, json: { error: 'registration-closed' } };
-      const inv = clean(body.invite, 24);
-      if (!inv) return { status: 403, json: { error: 'invite-required' } };
-      if (!(await inviteTake(inv, code))) {
+    const inv0 = clean(body.invite, 24);
+    /* الدعوة بتتفحص الأول وقبل أي بصمة عن الكود: ردها بيعتمد على الدعوة بس،
+       فمحدش يقدر يعرف من رد الدعوة إن الكود موجود ولا لأ */
+    if (inv0) {
+      if (!(await inviteValid(inv0))) {
         await logEvent('bad-invite', code, 'attempt');
+        await padUntil(tSess, 420);
         return { status: 403, json: { error: 'bad-invite' } };
       }
-      if (String(clean(body.invite, 24)).toUpperCase().indexOf('TST') === 0) testSignup = true;
-      await logEvent('signup', code, testSignup ? 'invite-ok-test' : 'invite-ok');
+      if (existingP) {
+        /* الكود موجود: الدعوة ما بتتستهلكش، وبنتعامل معاه كدخول عادي */
+      } else {
+        if (!(await regOpen())) { await padUntil(tSess, 420); return NEED_PIN; }
+        if (!(await inviteTake(inv0, code))) { await padUntil(tSess, 420); return NEED_PIN; }
+        if (String(inv0).toUpperCase().indexOf('TST') === 0) testSignup = true;
+        await logEvent('signup', code, testSignup ? 'invite-ok-test' : 'invite-ok');
+      }
+    } else if (!existingP) {
+      /* كود مش موجود ومن غير دعوة: نفس رد الحساب المحمي بالظبط */
+      await logEvent('session-unknown-code', code, 'needPin');
+      await padUntil(tSess, 420);
+      return NEED_PIN;
     }
     const p = await ensurePlayer(code, nm);
     if (testSignup && p && p.test !== 1) { p.test = 1; try { await putPlayer(p); } catch (e) {} }
@@ -1040,8 +1092,9 @@ async function handle(path, body, req) {
         try { await ensureDevSchema(); known = await q('SELECT dev FROM devices WHERE code=? AND dev=?', [code, devHash]); } catch (e) { known = []; }
       }
       if (!known.length) {
-        /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN */
-        return { status: 200, json: { needPin: true } };
+        /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN — ونفس الزمن بالظبط */
+        await padUntil(tSess, 420);
+        return NEED_PIN;
       }
     }
     /* حساب من غير PIN:
@@ -1070,7 +1123,8 @@ async function handle(path, body, req) {
         }
         if (hasData) {
           await logEvent('session-blocked', code, 'new-device-no-pin');
-          return { status: 403, json: { error: 'pin-required', msg: 'الحساب ده عليه تقدم — لازم تدخل بالرقم السري أو كود الاسترجاع' } };
+          await padUntil(tSess, 420);
+          return NEED_PIN;
         }
         needsPinSetup = true;
       }
