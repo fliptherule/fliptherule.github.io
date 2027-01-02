@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.246000';
+  var BUILD = 'v2027.01.01.247000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -68,7 +68,7 @@
     s.matches = s.matches || [];
     s.srv = s.srv || null;   /* إحصائيات الحساب من السيرفر: ماتشات/فوز/ألعاب */
     if (!s.player || typeof s.player !== 'object') {
-      s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), kind: 'guest', name: 'ضيف', avatar: '', since: Date.now(), linkedTo: null };
+      s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), kind: 'guest', name: 'ضيف', avatar: '', since: Date.now(), linkedTo: null, fresh: true };
     }
     if (!s.player.name) s.player.name = 'ضيف';
     s.day = s.day || { d: todayKey(), n: 0, claimed: false };
@@ -943,8 +943,8 @@
   function pinOverlay(mode, onSubmit) {
     var ov = document.createElement('div');
     ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
-    var title = mode === 'set' ? 'اختار رقم سري' : 'الحساب ده محمي برقم سري';
-    var lbl = mode === 'set' ? '٦ أرقام على الأقل — هتحتاجه على أي جهاز جديد' : 'اكتب الرقم السري عشان تدخل';
+    var title = mode === 'set' ? 'اختار رقم سري' : 'الحساب ده عليه تقدم';
+    var lbl = mode === 'set' ? '٦ أرقام على الأقل — هتحتاجه على أي جهاز جديد' : 'اكتب الرقم السري بتاعه عشان تدخل';
     ov.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:340px;width:100%;text-align:center;color:#fff;font-family:inherit">' +
       '<div style="font-size:18px;font-weight:700;margin-bottom:6px">' + title + '</div>' +
       '<div style="font-size:13px;opacity:.75;margin-bottom:14px">' + lbl + '</div>' +
@@ -994,6 +994,20 @@
   function ensureSession() {
     sessionNetFail = false;
     lastSessionError = '';
+    /* أول مرة يفتح التطبيق: الحساب بيتعمل على السيرفر بكود من عنده.
+       /session بقى للدخول بس — عشان ردّه ما يفرّقش بين كود موجود وكود مش موجود */
+    if (state.player && state.player.fresh && !state.token) {
+      return apiCall('/guest/new', { name: state.player.name, dev: devId }).then(function (r0) {
+        if (r0 && r0.status === 200 && r0.json && r0.json.token && r0.json.me && r0.json.me.code) {
+          state.player.id = String(r0.json.me.code).toLowerCase();
+          state.player.fresh = false;
+          state.token = r0.json.token; state.tokenFor = myCode(); save();
+          applyServerCard(r0.json.me);
+          return true;
+        }
+        return false;
+      }).catch(function () { return false; });
+    }
     if (state.token && state.tokenFor === myCode()) { refreshMe(); return Promise.resolve(true); }
     return apiCall('/session', { code: myCode(), name: state.player.name, dev: devId, invite: pendingInvite }).then(function (res) {
       if (res.status === 200 && res.json && res.json.needPin) {
