@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.266000';
+const BUILD = '2027.01.01.267000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1070,14 +1070,14 @@ async function handle(path, body, req) {
     if (inv0) {
       if (!(await inviteValid(inv0))) {
         await logEvent('bad-invite', code, 'attempt');
-        await padUntil(tSess, 420);
+        await padUntil(tSess, 1000);
         return { status: 403, json: { error: 'bad-invite' } };
       }
       if (existingP) {
         /* الكود موجود: الدعوة ما بتتستهلكش، وبنتعامل معاه كدخول عادي */
       } else {
-        if (!(await regOpen())) { await padUntil(tSess, 420); return NEED_PIN; }
-        if (!(await inviteTake(inv0, code))) { await padUntil(tSess, 420); return NEED_PIN; }
+        if (!(await regOpen())) { await padUntil(tSess, 1000); return NEED_PIN; }
+        if (!(await inviteTake(inv0, code))) { await padUntil(tSess, 1000); return NEED_PIN; }
         if (String(inv0).toUpperCase().indexOf('TST') === 0) testSignup = true;
         await logEvent('signup', code, testSignup ? 'invite-ok-test' : 'invite-ok');
       }
@@ -1085,7 +1085,7 @@ async function handle(path, body, req) {
       /* كود مش موجود ومن غير دعوة: نفس رد الحساب المحمي بالظبط */
       await logEvent('session-unknown-code', code, 'needPin');
       await sessionProbe(code);
-      await padUntil(tSess, 700);
+      await padUntil(tSess, 1000);
       return NEED_PIN;
     }
     const p = await ensurePlayer(code, nm);
@@ -1102,7 +1102,8 @@ async function handle(path, body, req) {
       if (!known.length) {
         /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN — ونفس الزمن بالظبط */
         try { await q('SELECT COUNT(*) AS n FROM matches WHERE code=?', [code]); } catch (e) {}
-        await padUntil(tSess, 700);
+        await logEvent('session-blocked', code, 'new-device-pin');
+        await padUntil(tSess, 1000);
         return NEED_PIN;
       }
     }
@@ -1133,7 +1134,7 @@ async function handle(path, body, req) {
         if (hasData) {
           await logEvent('session-blocked', code, 'new-device-no-pin');
           /* الشغل هنا أصلاً نفس شغل sessionProbe — مفيش داعي يتكرر */
-          await padUntil(tSess, 700);
+          await padUntil(tSess, 1000);
           return NEED_PIN;
         }
         needsPinSetup = true;
