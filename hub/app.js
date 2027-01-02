@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.239000';
+  var BUILD = 'v2027.01.01.240000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -896,7 +896,7 @@
       '<div style="display:flex;gap:8px"><button id="pnNow" class="btn accent" style="flex:1;padding:11px">فعّل دلوقتي</button>' +
       '<button id="pnLater" class="btn ghost" style="flex:0 0 38%;padding:11px">مش دلوقتي</button></div>';
     document.body.appendChild(d);
-    d.querySelector('#pnLater').addEventListener('click', function () { state.pinNudgeHidden = true; save(); d.remove(); });
+    d.querySelector('#pnLater').addEventListener('click', function () { state.pinNudgeHidden = true; d.remove(); });
     d.querySelector('#pnNow').addEventListener('click', function () { d.remove(); startPinSet(); });
   }
   function startPinSet() {
@@ -2112,7 +2112,7 @@
     var pn = e.target.closest('[data-pinnow]');
     if (pn) { startPinSet(); return; }
     var ps = e.target.closest('[data-pinsnooze]');
-    if (ps) { state.pinNudgeHidden = true; save(); render(currentTab); return; }
+    if (ps) { state.pinNudgeHidden = true; render(currentTab); return; }
     var qp = e.target.closest('[data-quick]');
     if (qp) { openGame(quickPick()); return; }
     var play = e.target.closest('[data-play]');
