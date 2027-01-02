@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.258000';
+const BUILD = '2027.01.01.259000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -173,8 +173,13 @@ async function readToken(tok) {
 let matchSchema = null;
 function ensureMatchSchema() {
   if (!matchSchema) {
-    matchSchema = q('CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, mid TEXT NOT NULL, ts INTEGER NOT NULL, pts INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code, mid))', [])
-      .catch(function (e) { matchSchema = null; throw e; });
+    matchSchema = (async function () {
+      await q('CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, mid TEXT NOT NULL, ts INTEGER NOT NULL, pts INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code, mid))', []);
+      /* عمودين جداد: اللعبة (عشان نعدّ الألعاب المختلفة على السيرفر) والفوز */
+      try { await q('ALTER TABLE matches ADD COLUMN g TEXT', []); } catch (e) {}
+      try { await q('ALTER TABLE matches ADD COLUMN w INTEGER NOT NULL DEFAULT 0', []); } catch (e) {}
+      return true;
+    })().catch(function (e) { matchSchema = null; throw e; });
   }
   return matchSchema;
 }
@@ -502,6 +507,22 @@ function selfCard(p) {
   c.xp = Number(p.xp) || 0;
   c.coins = Number(p.coins) || 0;
   c.pin = !!p.pin;
+  return c;
+}
+
+/* إحصائيات الحساب من السيرفر: عدد الماتشات، الفوز، الألعاب المختلفة.
+   دي الأرقام الوحيدة اللي الشاشة بتعرضها كإحصائي — مش من الجهاز. */
+async function matchStats(code, p) {
+  try {
+    await ensureMatchSchema();
+    const agg = await q('SELECT COUNT(*) AS n, COUNT(DISTINCT g) AS d FROM matches WHERE code=?', [code]);
+    const a = (agg && agg[0]) || {};
+    return { m: Number(a.n) || 0, gm: Number(a.d) || 0, wins: Number(p && p.wins) || 0 };
+  } catch (e) { return null; }
+}
+async function selfCardStats(p) {
+  const c = selfCard(p);
+  try { const st = await matchStats(p.code, p); if (st) c.stats = st; } catch (e) {}
   return c;
 }
 
@@ -1053,7 +1074,7 @@ async function handle(path, body, req) {
       status: 200,
       json: {
         token: token,
-        me: p ? selfCard(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, xp: 0, coins: 0, updated: Date.now() },
+        me: p ? await selfCardStats(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, xp: 0, coins: 0, updated: Date.now(), stats: { m: 0, gm: 0, wins: 0 } },
         friends: p ? (p.friends || []) : [],
         blocked: p ? (p.blocked || []) : [],
         needsPinSetup: needsPinSetup,
@@ -1784,13 +1805,13 @@ document.getElementById('go').onclick=function(){
       const cnt = await q('SELECT COUNT(*) AS n FROM matches WHERE code=? AND ts>=?', [code, Date.now() - 86400000]);
       const last24 = Number(cnt[0] && cnt[0].n) || 0;
       if (last24 >= 300 || tooFast) {
-        return { status: 200, json: { ok: true, counted: false, reason: tooFast ? 'too-fast' : 'daily-cap', me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
+        return { status: 200, json: { ok: true, counted: false, reason: tooFast ? 'too-fast' : 'daily-cap', me: await selfCardStats(me), award: { pts: 0, coins: 0, xp: 0 } } };
       }
       const win = body.win === true;
       const rw = win ? { pts: 10, coins: 5, xp: 15 } : { pts: 2, coins: 2, xp: 5 };
-      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
-        [code, 't:' + tid, Date.now(), rw.pts, rw.coins, rw.xp]);
-      if (!ins.length) return { status: 200, json: { dup: true, me: selfCard(me), award: { pts: 0, coins: 0, xp: 0 } } };
+      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp,g,w) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
+        [code, 't:' + tid, Date.now(), rw.pts, rw.coins, rw.xp, gid, win ? 1 : 0]);
+      if (!ins.length) return { status: 200, json: { dup: true, me: await selfCardStats(me), award: { pts: 0, coins: 0, xp: 0 } } };
       const fresh = (await getPlayer(code)) || me;
       fresh.pts = (Number(fresh.pts) || 0) + rw.pts;
       fresh.wins = (Number(fresh.wins) || 0) + (win ? 1 : 0);
@@ -1798,7 +1819,7 @@ document.getElementById('go').onclick=function(){
       fresh.coins = (Number(fresh.coins) || 0) + rw.coins;
       fresh.lvl = 1 + Math.floor(fresh.xp / 100);
       await putPlayer(fresh);
-      return { status: 200, json: { ok: true, counted: true, verified: false, me: selfCard(fresh), award: rw } };
+      return { status: 200, json: { ok: true, counted: true, verified: false, me: await selfCardStats(fresh), award: rw } };
     } catch (e) {
       console.error('match failed', String((e && e.message) || e));
       return { status: 503, json: { error: 'store-down' } };
@@ -1891,8 +1912,8 @@ document.getElementById('go').onclick=function(){
       const iWin = winner === code;
       const draw = !winner;
       await ensureMatchSchema();
-      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
-        [code, 'r:' + ns + ':' + rc, Date.now(), iWin ? 30 : (draw ? 10 : 5), iWin ? 15 : (draw ? 5 : 5), iWin ? 40 : (draw ? 15 : 10)]);
+      const ins = await q('INSERT INTO matches(code,mid,ts,pts,coins,xp,g,w) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING mid',
+        [code, 'r:' + ns + ':' + rc, Date.now(), iWin ? 30 : (draw ? 10 : 5), iWin ? 15 : (draw ? 5 : 5), iWin ? 40 : (draw ? 15 : 10), String(doc.g || ''), iWin ? 1 : 0]);
       if (!ins.length) {
         const rk = ns + ':' + rc;
         await logEvent('dup-reward', code, rk);
@@ -1905,7 +1926,7 @@ document.getElementById('go').onclick=function(){
           try { await putPlayer(pp0); } catch (e) {}
           await logEvent('player-penalty', code, 'dup-flood ' + dm);
         }
-        return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
+        return { status: 200, json: { dup: true, verified: true, me: await selfCardStats(me) } };
       }
       const fresh = (await getPlayer(code)) || me;
       const add = iWin ? { pts: 30, coins: 15, xp: 40 } : (draw ? { pts: 10, coins: 5, xp: 15 } : { pts: 5, coins: 5, xp: 10 });
@@ -1915,7 +1936,7 @@ document.getElementById('go').onclick=function(){
       fresh.coins = (Number(fresh.coins) || 0) + add.coins;
       fresh.lvl = 1 + Math.floor(fresh.xp / 100);
       await putPlayer(fresh);
-      return { status: 200, json: { ok: true, verified: true, win: iWin, draw: draw, me: selfCard(fresh), award: add } };
+      return { status: 200, json: { ok: true, verified: true, win: iWin, draw: draw, me: await selfCardStats(fresh), award: add } };
     } catch (e) {
       console.error('match/room failed', String((e && e.message) || e));
       return { status: 503, json: { error: 'store-down' } };
