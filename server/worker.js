@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.255000';
+const BUILD = '2027.01.01.256000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -996,6 +996,7 @@ async function handle(path, body, req) {
     const p = await ensurePlayer(code, nm);
     if (testSignup && p && p.test !== 1) { p.test = 1; try { await putPlayer(p); } catch (e) {} }
     if (isGuest && p && p.guest !== 1) { p.guest = 1; try { await putPlayer(p); } catch (e) {} }
+    let needsPinSetup = false;
     const devRaw = clean(body.dev, 80);
     const devHash = devRaw ? await sha256hex(devRaw) : '';
     if (p && p.pin) {
@@ -1017,7 +1018,9 @@ async function handle(path, body, req) {
         const fd = await q('SELECT dev FROM devices WHERE code=? ORDER BY created ASC LIMIT 1', [code]);
         firstDev = fd && fd.length ? String(fd[0].dev || '') : '';
       } catch (e) { firstDev = ''; }
-      if (firstDev && firstDev !== devHash) return { status: 403, json: { error: 'pin-required' } };
+      /* حساب من غير PIN: ما ينفعش نقفله على جهاز جديد للأبد — بنسمح بالجلسة وبنطلب منه يحدد PIN
+         (الحساب من غير PIN أصلاً مكشوف لأي حد يعرف الكود، فالسد بيبقى بتحديد الـPIN مش بالقفل) */
+      if (firstDev && firstDev !== devHash) needsPinSetup = true;
     }
     if (devHash) {
       try {
@@ -1035,6 +1038,7 @@ async function handle(path, body, req) {
         me: p ? selfCard(p) : { code: code, name: nm, lvl: 1, pts: 0, wins: 0, xp: 0, coins: 0, updated: Date.now() },
         friends: p ? (p.friends || []) : [],
         blocked: p ? (p.blocked || []) : [],
+        needsPinSetup: needsPinSetup,
         store: !!p,
         lazy: false
       }
