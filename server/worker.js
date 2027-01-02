@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.253000';
+const BUILD = '2027.01.01.254000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -935,6 +935,19 @@ async function handle(path, body, req) {
     const te = Number(await getFlag('reveal_exp') || 0);
     if (!tk || !th || !(te > Date.now()) || (await sha256hex(tk)) !== th) {
       return { status: 403, raw: '<!doctype html><meta charset="utf-8"><body style="background:#140b2a;color:#fff;font-family:system-ui;padding:30px;text-align:center">الرابط مش صالح أو اتستخدم قبل كده.</body>', type: 'text/html; charset=utf-8' };
+    }
+    /* التوكن ما بيتحرقش بمجرد الفتح: الصفحة الأولى فيها زر، والحرق عند الضغط بس */
+    if (String(req.method || 'GET').toUpperCase() !== 'POST') {
+      const btn = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<body style="background:#140b2a;color:#fff;font-family:system-ui,-apple-system,Tahoma,sans-serif;margin:0;padding:24px">' +
+        '<div style="max-width:420px;margin:30px auto;background:#241a44;border-radius:18px;padding:22px;text-align:center">' +
+        '<div style="font-size:19px;font-weight:800;margin-bottom:6px">أكواد الدعوة</div>' +
+        '<div style="font-size:13px;opacity:.8;margin-bottom:16px">دوس الزرار ده عشان تظهر الأكواد. الرابط بيتلغي بعد أول عرض.</div>' +
+        '<form method="POST" action="/reveal">' +
+        '<input type="hidden" name="t" value="' + tk.replace(/"/g, '&quot;') + '">' +
+        '<button type="submit" style="width:100%;padding:14px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:16px;font-weight:700">اعرض الأكواد</button>' +
+        '</form></div></body>';
+      return { status: 200, raw: btn, type: 'text/html; charset=utf-8' };
     }
     await setFlag('reveal_hash', '');
     await setFlag('reveal_exp', '0');
@@ -2143,12 +2156,19 @@ export default {
         if (cl > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
         const rawTxt = await request.text();
         if (rawTxt.length > 8192) return new Response(JSON.stringify({ error: 'too-big' }), { status: 413, headers: Object.assign({ 'Content-Type': 'application/json' }, cors) });
-        body = rawTxt ? JSON.parse(rawTxt) : {};
+        const ct = String(request.headers.get('content-type') || '');
+        if (ct.indexOf('application/x-www-form-urlencoded') >= 0) {
+          body = {};
+          const ps = new URLSearchParams(rawTxt);
+          ps.forEach(function (v, k) { body[k] = v; });
+        } else {
+          body = rawTxt ? JSON.parse(rawTxt) : {};
+        }
       }
     } catch (e) { body = {}; }
     const path = (url.pathname || '/').replace(/\/+$/, '') || '/';
     const ip = (request.headers.get('cf-connecting-ip') || 'x');
-    const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip }, qs: url.search || '' };
+    const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip }, qs: url.search || '', method: request.method };
     const t0 = Date.now();
     /* معرّف عملية لكل نداء: بيتسجل مع أي خطأ ويرجع للعميل — بيه يوصف المشكلة من غير تفاصيل */
     const op = 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
