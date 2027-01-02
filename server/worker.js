@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.265000';
+const BUILD = '2027.01.01.266000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1101,7 +1101,7 @@ async function handle(path, body, req) {
       }
       if (!known.length) {
         /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN — ونفس الزمن بالظبط */
-        await sessionProbe(code);
+        try { await q('SELECT COUNT(*) AS n FROM matches WHERE code=?', [code]); } catch (e) {}
         await padUntil(tSess, 700);
         return NEED_PIN;
       }
@@ -1132,7 +1132,7 @@ async function handle(path, body, req) {
         }
         if (hasData) {
           await logEvent('session-blocked', code, 'new-device-no-pin');
-          await sessionProbe(code);
+          /* الشغل هنا أصلاً نفس شغل sessionProbe — مفيش داعي يتكرر */
           await padUntil(tSess, 700);
           return NEED_PIN;
         }
