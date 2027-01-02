@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.247000';
+  var BUILD = 'v2027.01.01.248000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -852,8 +852,8 @@
       '<div style="font-size:13px;opacity:.75;margin-bottom:14px">اكتب كود حسابك — لو عليه رقم سري هنطلبه منك بعدها</div>' +
       '<input id="signCode" maxlength="32" autocomplete="off" placeholder="كود الحساب" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:17px;text-align:center;letter-spacing:2px;direction:ltr" />' +
       '<div id="signErr" style="color:#ff8a8a;font-size:12.5px;margin-top:8px;display:none"></div>' +
-      '<div id="invWrap" hidden style="margin-top:10px">' +
-        '<div style="font-size:12.5px;opacity:.8;margin-bottom:6px">الحساب جديد — اكتب كود الدعوة</div>' +
+      '<div id="invWrap" style="margin-top:10px">' +
+        '<div style="font-size:12.5px;opacity:.8;margin-bottom:6px">لو الحساب جديد: اكتب كود الدعوة (لو عندك حساب قبل كده سيبه فاضي)</div>' +
         '<input id="signInvite" maxlength="24" autocomplete="off" placeholder="كود الدعوة" style="width:100%;box-sizing:border-box;padding:11px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:16px;text-align:center;letter-spacing:2px;direction:ltr" />' +
       '</div>' +
       '<button id="signGo" style="margin-top:14px;width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">دخول</button>' +
@@ -872,8 +872,7 @@
       signInWithCode(v, function (ok, msg, code) {
         if (ok) { pendingInvite = ''; ov.remove(); return; }
         btn.disabled = false; fail(msg || 'مش قادر أدخل — جرّب تاني');
-        if (code === 'invite-required' || code === 'bad-invite') {
-          var w = ov.querySelector('#invWrap'); if (w) w.hidden = false;
+        if (code === 'bad-invite') {
           if (invEl) { invEl.value = ''; try { invEl.focus(); } catch (e) {} }
         }
       });
