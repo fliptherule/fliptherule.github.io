@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.240000';
+  var BUILD = 'v2027.01.01.241000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -66,6 +66,7 @@
     s.rooms = s.rooms || [];
     s.wins = s.wins || {};
     s.matches = s.matches || [];
+    s.srv = s.srv || null;   /* إحصائيات الحساب من السيرفر: ماتشات/فوز/ألعاب */
     if (!s.player || typeof s.player !== 'object') {
       s.player = { id: 'guest-' + Math.random().toString(36).slice(2, 10), kind: 'guest', name: 'ضيف', avatar: '', since: Date.now(), linkedTo: null };
     }
@@ -87,6 +88,11 @@
   }
   function xpInLevel() { return state.xp % XP_PER_LEVEL; }
   function totalWins() { var n = 0, k; for (k in state.wins) if (state.wins.hasOwnProperty(k)) n += state.wins[k]; return n; }
+  /* الأرقام اللي بتتعرض للاعب = أرقام السيرفر. أرقام الجهاز بس لما السيرفر ما يردش */
+  function srvOk() { return !!(state.srv && typeof state.srv.m === 'number'); }
+  function cntMatches() { return srvOk() ? state.srv.m : state.total; }
+  function cntWins() { return srvOk() && typeof state.srv.wins === 'number' ? state.srv.wins : totalWins(); }
+  function cntGames() { return srvOk() && typeof state.srv.gm === 'number' ? state.srv.gm : Object.keys(state.bests).length; }
   function relTime(ts) {
     var d = Math.floor((Date.now() - ts) / 1000);
     function ar(n, one, two, few, many) {
@@ -395,11 +401,13 @@
 
     html += '<div class="sec"><h2>إحصائياتك</h2></div>' +
       '<div class="kpis">' +
-        '<div class="kpi"><b>' + state.total + '</b><small>مرة لعبت</small></div>' +
+        '<div class="kpi"><b>' + cntMatches() + '</b><small>مرة لعبت</small></div>' +
         '<div class="kpi"><b>' + state.coins + '</b><small>عملة</small></div>' +
-        '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
+        '<div class="kpi"><b>' + cntGames() + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
       '</div>' +
-      '<p class="devnote">الأرقام دي محفوظة على الجهاز ده بس — لو غيّرت الموبايل أو مسحت بيانات المتصفح هتروح.</p>';
+      '<p class="devnote">' + (srvOk()
+        ? 'الأرقام دي محفوظة على حسابك على السيرفر — بتفضل معاك لما تدخل من أي جهاز بالرقم السري.'
+        : 'الأرقام دي من الجهاز ده — أول ما تتصل بالسيرفر بتتحدّث من حسابك.') + '</p>';
     return html;
   }
 
@@ -962,10 +970,23 @@
 
   var pendingInvite = '';
   var lastSessionError = '';
+  var meRefreshing = false;
+  /* تحديث أرقام الحساب من السيرفر كل مرة يفتح فيها التطبيق */
+  function refreshMe() {
+    if (meRefreshing || !state.token) return;
+    meRefreshing = true;
+    apiCall('/me', { name: state.player.name }).then(function (res) {
+      meRefreshing = false;
+      if (res && res.status === 200 && res.json && res.json.me) {
+        applyServerCard(res.json.me);
+        try { if (!currentGame) render(currentTab); } catch (e) {}
+      }
+    }).catch(function () { meRefreshing = false; });
+  }
   function ensureSession() {
     sessionNetFail = false;
     lastSessionError = '';
-    if (state.token && state.tokenFor === myCode()) return Promise.resolve(true);
+    if (state.token && state.tokenFor === myCode()) { refreshMe(); return Promise.resolve(true); }
     return apiCall('/session', { code: myCode(), name: state.player.name, dev: devId, invite: pendingInvite }).then(function (res) {
       if (res.status === 200 && res.json && res.json.needPin) {
         return new Promise(function (resolve) {
@@ -1052,6 +1073,9 @@
     if (typeof c.wins === 'number') state.swins = c.wins;
     if (c.handle) { state.social = state.social || {}; state.social.handle = c.handle; }
     if (typeof c.pin === 'boolean') state.pinOn = c.pin;
+    if (c.stats && typeof c.stats === 'object' && typeof c.stats.m === 'number') {
+      state.srv = { m: c.stats.m, gm: Number(c.stats.gm) || 0, wins: Number(c.stats.wins) || 0 };
+    }
     if (c.name && state.player) { state.player.name = String(c.name).slice(0, 14); }
     save();
     try { paintHeader(); } catch (e) {}
@@ -1586,7 +1610,15 @@
   }
 
   function matchesList() {
-    if (!state.matches.length) return '<div class="empty">لسه مفيش ماتشات. العب أول لعبة وهتلاقي نتيجتها هنا.</div>';
+    var moreNote = '';
+    if (srvOk() && state.srv.m > state.matches.length) {
+      moreNote = '<p class="devnote">حسابك عليه ' + state.srv.m + ' ماتش على السيرفر — القايمة دي بتعرض ماتشات الجهاز ده (' + state.matches.length + ').</p>';
+    }
+    if (!state.matches.length) {
+      return '<div class="empty">' + (srvOk() && state.srv.m > 0
+        ? 'حسابك عليه ' + state.srv.m + ' ماتش على السيرفر، بس مفيش ماتشات متسجلة على الجهاز ده.'
+        : 'لسه مفيش ماتشات. العب أول لعبة وهتلاقي نتيجتها هنا.') + '</div>' + moreNote;
+    }
     var html = '<div class="mlist">';
     state.matches.slice(0, 8).forEach(function (m) {
       var g = m.g === 'flip' ? FLIP : BY_ID[m.g];
@@ -1597,13 +1629,13 @@
         '<span class="mscore">' + fmt(m.s, g) + '</span>' +
         '<span class="mpill ' + (m.w ? 'win' : 'lose') + '">' + (m.w ? 'فوز' : 'لعب') + '</span></div>';
     });
-    return html + '</div>';
+    return html + '</div>' + moreNote;
   }
 
   function screenProfile() {
     var badges = [
-      { on: state.total >= 1, icon: '▶', t: 'أول لعبة' },
-      { on: state.total >= 10, icon: '١٠', t: '١٠ ألعاب' },
+      { on: cntMatches() >= 1, icon: '▶', t: 'أول لعبة' },
+      { on: cntMatches() >= 10, icon: '١٠', t: '١٠ ألعاب' },
       { on: Object.keys(state.bests).length >= 3, icon: '★', t: '٣ أرقام' },
       { on: state.day.claimed, icon: '✓', t: 'تحدي اليوم' },
       { on: state.coins >= 100, icon: '◉', t: '١٠٠ عملة' }
@@ -1624,9 +1656,9 @@
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' نقطة من ' + XP_PER_LEVEL + '</span></div>' +
         pinNudgeBanner() +
         '<div class="kpis">' +
-          '<div class="kpi"><b>' + state.total + '</b><small>ماتش</small></div>' +
-          '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
-          '<div class="kpi"><b>' + Object.keys(state.bests).length + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
+          '<div class="kpi"><b>' + cntMatches() + '</b><small>ماتش</small></div>' +
+          '<div class="kpi"><b>' + cntWins() + '</b><small>فوز</small></div>' +
+          '<div class="kpi"><b>' + cntGames() + '</b><small>ألعاب مختلفة لعبتها</small></div>' +
         '</div>' +
         '<div class="idrow"><span>الحساب</span><b>' + (state.player.kind === 'account' ? 'حساب على الجهاز ده' : 'ضيف — على الجهاز ده') + '</b></div>' +
         '<p class="linknote">لو ربطت حساب: نتايجك وماتشاتك بتتنقل كلها، والعملات وXP بياخدوا الرقم الأعلى بين الحساب والضيف — مش المجموع، عشان مفيش مكافآت تتضاعف.</p>' +
