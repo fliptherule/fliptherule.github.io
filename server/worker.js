@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.264000';
+const BUILD = '2027.01.01.265000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -217,6 +217,12 @@ function ensureRateSchema() {
 function padUntil(t0, ms) {
   const d = ms - (Date.now() - t0);
   return d > 0 ? new Promise(function (r) { setTimeout(r, d); }) : Promise.resolve();
+}
+/* نفس الشغل بالظبط في كل فروع «مش هتدخل من هنا»: نفس الاستعلامات —
+   عشان الزمن ما يفرّقش بين كود موجود وكود مش موجود */
+async function sessionProbe(code) {
+  try { await ensureDevSchema(); await q('SELECT dev FROM devices WHERE code=?', [code]); } catch (e) {}
+  try { await q('SELECT COUNT(*) AS n FROM matches WHERE code=?', [code]); } catch (e) {}
 }
 /* كود الدعوة صح ولا لأ — من غير ما نستهلكه */
 async function inviteValid(inv) {
@@ -1078,7 +1084,8 @@ async function handle(path, body, req) {
     } else if (!existingP) {
       /* كود مش موجود ومن غير دعوة: نفس رد الحساب المحمي بالظبط */
       await logEvent('session-unknown-code', code, 'needPin');
-      await padUntil(tSess, 420);
+      await sessionProbe(code);
+      await padUntil(tSess, 700);
       return NEED_PIN;
     }
     const p = await ensurePlayer(code, nm);
@@ -1094,7 +1101,8 @@ async function handle(path, body, req) {
       }
       if (!known.length) {
         /* مفيش أي تفاصيل عن الحساب قبل التحقق من الـPIN — ونفس الزمن بالظبط */
-        await padUntil(tSess, 420);
+        await sessionProbe(code);
+        await padUntil(tSess, 700);
         return NEED_PIN;
       }
     }
@@ -1124,7 +1132,8 @@ async function handle(path, body, req) {
         }
         if (hasData) {
           await logEvent('session-blocked', code, 'new-device-no-pin');
-          await padUntil(tSess, 420);
+          await sessionProbe(code);
+          await padUntil(tSess, 700);
           return NEED_PIN;
         }
         needsPinSetup = true;
