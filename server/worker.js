@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.254000';
+const BUILD = '2027.01.01.255000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -930,7 +930,7 @@ async function handle(path, body, req) {
   if (path === '/reveal') {
     /* رابط كشف لمرة واحدة: صالح ٢٤ ساعة، وأول فتح بيلغيه */
     await ensureBetaSchema();
-    const tk = clean(new URLSearchParams(String(req.qs || '')).get('t') || '', 64);
+    const tk = clean(new URLSearchParams(String(req.qs || '')).get('t') || String(body.t || ''), 64);
     const th = await getFlag('reveal_hash');
     const te = Number(await getFlag('reveal_exp') || 0);
     if (!tk || !th || !(te > Date.now()) || (await sha256hex(tk)) !== th) {
