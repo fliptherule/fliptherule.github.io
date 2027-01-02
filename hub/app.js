@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.241000';
+  var BUILD = 'v2027.01.01.242000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -1075,6 +1075,7 @@
     if (typeof c.pin === 'boolean') state.pinOn = c.pin;
     if (c.stats && typeof c.stats === 'object' && typeof c.stats.m === 'number') {
       state.srv = { m: c.stats.m, gm: Number(c.stats.gm) || 0, wins: Number(c.stats.wins) || 0 };
+      state.srvAt = Date.now();
     }
     if (c.name && state.player) { state.player.name = String(c.name).slice(0, 14); }
     save();
@@ -2131,6 +2132,7 @@
     currentTab = h;
     setTab(h);
     render(h);
+    if (state.token && (!state.srv || (Date.now() - (state.srvAt || 0)) > 60000)) refreshMe();
   }
   function goTab(tab) {
     if (history.replaceState) history.replaceState(null, '', '#/' + tab);
