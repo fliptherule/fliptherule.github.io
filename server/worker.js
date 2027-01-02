@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.256000';
+const BUILD = '2027.01.01.257000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1009,18 +1009,36 @@ async function handle(path, body, req) {
         return { status: 200, json: { needPin: true } };
       }
     }
-    /* حساب قديم من غير PIN: الجهاز الأول اللي استخدم الحساب هو الجهاز الموثوق الوحيد.
-       أي جهاز تاني ممنوع ياخد جلسة قبل ما الحماية تتفعّل — وإلا أي حد يعرف الكود يسبق صاحبه. */
-    if (p && !p.pin && devHash) {
-      let firstDev = '';
+    /* حساب من غير PIN:
+       - جهاز معروف (أي جهاز اتسجل قبل كده) → جلسة عادي.
+       - مفيش أجهزة خالص (أول جهاز) → جلسة عادي وبيتسجل.
+       - جهاز جديد والحساب عليه أجهزة → مسموح بس لو الحساب لسه فاضي تمامًا على السيرفر
+         (مفيش ماتشات ولا تذاكر ولا XP ولا عملات). أول ما يبقى عليه أي حاجة → لازم استرجاع.
+       - الطلب من غير dev بيتعامل كجهاز جديد، مش كاستثناء. */
+    if (p && !p.pin) {
+      let knownDev = false, devCount = 0;
       try {
         await ensureDevSchema();
-        const fd = await q('SELECT dev FROM devices WHERE code=? ORDER BY created ASC LIMIT 1', [code]);
-        firstDev = fd && fd.length ? String(fd[0].dev || '') : '';
-      } catch (e) { firstDev = ''; }
-      /* حساب من غير PIN: ما ينفعش نقفله على جهاز جديد للأبد — بنسمح بالجلسة وبنطلب منه يحدد PIN
-         (الحساب من غير PIN أصلاً مكشوف لأي حد يعرف الكود، فالسد بيبقى بتحديد الـPIN مش بالقفل) */
-      if (firstDev && firstDev !== devHash) needsPinSetup = true;
+        const all = await q('SELECT dev FROM devices WHERE code=?', [code]);
+        devCount = (all || []).length;
+        if (devHash) knownDev = (all || []).some(function (r) { return String(r.dev || '') === devHash; });
+      } catch (e) { devCount = 0; }
+      if (devCount > 0 && !knownDev) {
+        let hasData = false;
+        try {
+          const mc = await q('SELECT COUNT(*) AS n FROM matches WHERE code=?', [code]);
+          const tc = await q('SELECT COUNT(*) AS n FROM tickets WHERE code=?', [code]);
+          hasData = (Number(mc && mc[0] && mc[0].n) || 0) > 0 || (Number(tc && tc[0] && tc[0].n) || 0) > 0;
+        } catch (e) { hasData = true; }
+        if (!hasData) {
+          hasData = (Number(p.pts) || 0) > 0 || (Number(p.wins) || 0) > 0 || (Number(p.xp) || 0) > 0 || (Number(p.coins) || 0) > 0;
+        }
+        if (hasData) {
+          await logEvent('session-blocked', code, 'new-device-no-pin');
+          return { status: 403, json: { error: 'pin-required', msg: 'الحساب ده عليه تقدم — لازم تدخل بالرقم السري أو كود الاسترجاع' } };
+        }
+        needsPinSetup = true;
+      }
     }
     if (devHash) {
       try {
