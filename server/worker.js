@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.259000';
+const BUILD = '2027.01.01.260000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1769,7 +1769,7 @@ document.getElementById('go').onclick=function(){
     /* العميل يعدّل الاسم بس — النقط والمستوى والفوز بيتحسبوا على السيرفر */
     if (body.name != null) me.name = cleanName(body.name, 14) || me.name;
     await putPlayer(me);
-    return { status: 200, json: { me: selfCard(me) } };
+    return { status: 200, json: { me: await selfCardStats(me) } };
   }
 
   /* ---------------- التذاكر: للعب الفردي وغير الموثق ---------------- */
