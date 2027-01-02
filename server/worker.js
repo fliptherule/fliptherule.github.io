@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.252000';
+const BUILD = '2027.01.01.253000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -927,6 +927,31 @@ async function appendRoom(ns, code, seat, act) {
 async function handle(path, body, req) {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'x';
 
+  if (path === '/reveal') {
+    /* رابط كشف لمرة واحدة: صالح ٢٤ ساعة، وأول فتح بيلغيه */
+    await ensureBetaSchema();
+    const tk = clean(new URLSearchParams(String(req.qs || '')).get('t') || '', 64);
+    const th = await getFlag('reveal_hash');
+    const te = Number(await getFlag('reveal_exp') || 0);
+    if (!tk || !th || !(te > Date.now()) || (await sha256hex(tk)) !== th) {
+      return { status: 403, raw: '<!doctype html><meta charset="utf-8"><body style="background:#140b2a;color:#fff;font-family:system-ui;padding:30px;text-align:center">الرابط مش صالح أو اتستخدم قبل كده.</body>', type: 'text/html; charset=utf-8' };
+    }
+    await setFlag('reveal_hash', '');
+    await setFlag('reveal_exp', '0');
+    await logEvent('reveal-used', '', 'one-time');
+    const rows = await q("SELECT code FROM invites WHERE used_at IS NULL AND code NOT LIKE 'TST%' ORDER BY created ASC");
+    const items = (rows || []).map(function (r) { return '<div style="direction:ltr;font:700 20px/1.9 ui-monospace,monospace;letter-spacing:1px">' + r.code + '</div>'; }).join('');
+    await q("UPDATE invites SET revealed_at=? WHERE used_at IS NULL AND code NOT LIKE 'TST%'", [Date.now()]);
+    const page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<body style="background:#140b2a;color:#fff;font-family:system-ui,-apple-system,Tahoma,sans-serif;margin:0;padding:22px">' +
+      '<div style="max-width:420px;margin:20px auto;background:#241a44;border-radius:18px;padding:20px">' +
+      '<div style="font-size:19px;font-weight:800;margin-bottom:4px">أكواد الدعوة</div>' +
+      '<div style="font-size:13px;opacity:.75;margin-bottom:14px">الصفحة دي بتظهر مرة واحدة بس — الرابط اتلغى دلوقتي. انسخ الأكواد من هنا.</div>' +
+      (items || '<div style="opacity:.8">مفيش أكواد متاحة.</div>') +
+      '</div></body>';
+    return { status: 200, raw: page, type: 'text/html; charset=utf-8' };
+  }
+
   if (path === '/health') return { status: 200, json: { ok: true, t: Date.now(), do: !!(env && env.ROOM_SEQ), build: BUILD } };
 
   if (path === '/session') {
@@ -1765,6 +1790,13 @@ document.getElementById('go').onclick=function(){
     const ns = clean(body.ns, 10) || 'hub';
     const rc = clean(body.room, 12).toUpperCase();
     if (!ROOM_NS[ns] || !ROOM_CODE.test(rc)) return { status: 400, json: { error: 'bad-code' } };
+    {
+      const pn = await getPlayer(code);
+      if (pn && Number(pn.pen) > Date.now()) {
+        const mins = Math.max(1, Math.ceil((Number(pn.pen) - Date.now()) / 60000));
+        return { status: 403, json: { error: 'reward-paused', minutes: mins, msg: 'مكافآتك متوقفة ' + mins + ' دقيقة بسبب تكرار غير طبيعي — اللعب شغال عادي' } };
+      }
+    }
     if (!(await rateDb('mr:' + code, 60, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     try {
       const r = await roomReq(ns, 'room-' + rc, 'GET');
@@ -1829,9 +1861,15 @@ document.getElementById('go').onclick=function(){
       if (!ins.length) {
         const rk = ns + ':' + rc;
         await logEvent('dup-reward', code, rk);
-        /* القفل بقرار السيرفر وبعد نمط مشروع: نفس اللاعب يكرر ٢٠ مرة في ١٠ دقايق */
+        /* العقوبة على اللاعب نفسه بس: ٢٠ تكرار في ١٠ دقايق = مكافآته تتوقف ١٥ دقيقة.
+           اللعبة والتسجيل وباقي اللاعبين ما بيتأثروش خالص. */
         const dm = await dupMine(code);
-        if (dm >= 20 && (await regOpen())) await breakerOn(15 * 60000, 'dup-flood', code);
+        if (dm >= 20) {
+          const pp0 = (await getPlayer(code)) || me;
+          pp0.pen = Date.now() + 15 * 60000;
+          try { await putPlayer(pp0); } catch (e) {}
+          await logEvent('player-penalty', code, 'dup-flood ' + dm);
+        }
         return { status: 200, json: { dup: true, verified: true, me: selfCard(me) } };
       }
       const fresh = (await getPlayer(code)) || me;
@@ -2110,7 +2148,7 @@ export default {
     } catch (e) { body = {}; }
     const path = (url.pathname || '/').replace(/\/+$/, '') || '/';
     const ip = (request.headers.get('cf-connecting-ip') || 'x');
-    const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip } };
+    const reqLike = { headers: { 'x-forwarded-for': ip, authorization: request.headers.get('authorization') || '' }, socket: { remoteAddress: ip }, qs: url.search || '' };
     const t0 = Date.now();
     /* معرّف عملية لكل نداء: بيتسجل مع أي خطأ ويرجع للعميل — بيه يوصف المشكلة من غير تفاصيل */
     const op = 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
