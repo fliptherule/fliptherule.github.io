@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.238000';
+  var BUILD = 'v2027.01.01.239000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -360,6 +360,7 @@
     var n = Math.min(3, state.day.n);
     var html = '';
 
+    html += pinNudgeBanner();
     html += '<div class="quickrow"><button class="qp" data-quick>▶ العب سريع</button></div>';
 
     html += '<div class="daily">' +
@@ -870,6 +871,62 @@
     try { inp.focus(); } catch (e) {}
   }
 
+  /* ---------------- تنبيه الحماية: حساب عليه تقدم ومن غير رقم سري ---------------- */
+  function pinNudgeNeeded() {
+    if (state.pinOn) return false;
+    var has = (Number(state.spts) || 0) > 0 || (Number(state.swins) || 0) > 0 || (Number(state.xp) || 0) > 0 || (Number(state.coins) || 0) > 0;
+    return has;
+  }
+  function pinNudgeBanner() {
+    if (!pinNudgeNeeded() || state.pinNudgeHidden) return '';
+    return '<div class="pinbanner" style="background:#3a1f1f;border:1px solid #7a3b3b;border-radius:14px;padding:12px;margin:0 0 12px">' +
+      '<div style="font-weight:700;font-size:14.5px;margin-bottom:4px">حسابك مش محمي</div>' +
+      '<div style="font-size:13px;opacity:.85;line-height:1.6;margin-bottom:9px">لو مسحت بيانات المتصفح أو غيرت الموبايل، تقدمك هيتقفل ومش هتقدر تدخل. فعّل رقم سري دلوقتي عشان ترجع لحسابك من أي جهاز.</div>' +
+      '<div style="display:flex;gap:8px"><button class="btn accent" data-pinnow style="flex:1;padding:10px">فعّل الحماية دلوقتي</button>' +
+      '<button class="btn ghost" data-pinsnooze style="flex:0 0 40%;padding:10px">بعدين</button></div></div>';
+  }
+  function showPinNudgeSheet() {
+    if (!pinNudgeNeeded() || state.pinNudgeHidden) return;
+    if (document.getElementById('pinNudge')) return;
+    var d = document.createElement('div');
+    d.id = 'pinNudge';
+    d.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:14px;z-index:9998;background:#2b1b1b;border:1px solid #7a3b3b;border-radius:16px;padding:14px;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.45)');
+    d.innerHTML = '<div style="font-weight:800;font-size:15px;margin-bottom:6px">حسابك مش محمي — فعّل رقم سري</div>' +
+      '<div style="font-size:13px;opacity:.85;line-height:1.65;margin-bottom:10px">تقدمك على السيرفر ومحتاج رقم سري عشان تقدر ترجع لحسابك من أي جهاز. من غير رقم سري، مسح بيانات المتصفح معناه إن الحساب يضيع.</div>' +
+      '<div style="display:flex;gap:8px"><button id="pnNow" class="btn accent" style="flex:1;padding:11px">فعّل دلوقتي</button>' +
+      '<button id="pnLater" class="btn ghost" style="flex:0 0 38%;padding:11px">مش دلوقتي</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('#pnLater').addEventListener('click', function () { state.pinNudgeHidden = true; save(); d.remove(); });
+    d.querySelector('#pnNow').addEventListener('click', function () { d.remove(); startPinSet(); });
+  }
+  function startPinSet() {
+    pinOverlay('set', function (pin, done) {
+      withSession('/pin/set', { pin: pin, dev: devId }).then(function (res) {
+        if (res && res.json && res.json.ok) {
+          done(true); state.pinOn = true; state.pinNudgeHidden = false; save();
+          var rec = res.json.recovery || '';
+          showRecovery(rec);
+        } else {
+          done(false, 'مش قادر أحفظ الرقم — جرب تاني');
+        }
+      }).catch(function () { done(false, 'مش قادر أوصل للسيرفر'); });
+    });
+  }
+  function showRecovery(rec) {
+    var ov2 = document.createElement('div');
+    ov2.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.95);display:flex;align-items:center;justify-content:center;padding:20px');
+    ov2.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:360px;width:100%;text-align:center;color:#fff">' +
+      '<div style="font-size:17px;font-weight:700;margin-bottom:8px">احفظ كود الاسترجاع ده</div>' +
+      '<div style="font-size:13px;opacity:.8;line-height:1.7;margin-bottom:12px">هيتعرض مرة واحدة بس. لو نسيت الرقم السري، بيه تحدد رقم جديد.</div>' +
+      '<div style="font-size:22px;letter-spacing:3px;background:#1a1330;padding:12px;border-radius:12px;margin-bottom:10px">' + esc(rec) + '</div>' +
+      '<label style="display:flex;align-items:center;gap:8px;justify-content:center;font-size:13.5px;margin-bottom:12px"><input type="checkbox" id="recChk2" style="width:18px;height:18px" /> أنا حفظت الكود في مكان آمن</label>' +
+      '<button id="recOk2" disabled style="width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700;opacity:.5">تمام</button>' +
+      '<div style="font-size:11.5px;opacity:.6;margin-top:10px">الكود مش هيظهر تاني بعد كده</div></div>';
+    document.body.appendChild(ov2);
+    var chk = ov2.querySelector('#recChk2'), okB = ov2.querySelector('#recOk2');
+    chk.addEventListener('change', function () { okB.disabled = !chk.checked; okB.style.opacity = chk.checked ? '1' : '.5'; });
+    okB.addEventListener('click', function () { ov2.remove(); toast('الحماية اتفعّلت'); render(currentTab); });
+  }
   function pinOverlay(mode, onSubmit) {
     var ov = document.createElement('div');
     ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
@@ -1002,7 +1059,7 @@
   function sendMatch(item) {
     return withSession('/match', item).then(function (res) {
       var j = res && res.json;
-      if (j && j.ok && j.counted && j.me) { applyServerCard(j.me); return true; }
+      if (j && j.ok && j.counted && j.me) { applyServerCard(j.me); try { showPinNudgeSheet(); } catch (e) {} return true; }
       /* الرد اللي مش محسوب (سريع زيادة / سقف يومي / مكرر) ما يمسحش تقدم الجهاز */
       if (j && (j.capped || j.reason || j.dup)) return true;
       return false;
@@ -1565,6 +1622,7 @@
         '</div>' +
         '<div class="xpbar"><i style="width:' + (xpInLevel() === 0 ? 0 : Math.max(2, Math.floor((xpInLevel() / XP_PER_LEVEL) * 100))) + '%"></i></div>' +
         '<div class="xprow"><span>Lv.' + level() + '</span><span>' + xpInLevel() + ' نقطة من ' + XP_PER_LEVEL + '</span></div>' +
+        pinNudgeBanner() +
         '<div class="kpis">' +
           '<div class="kpi"><b>' + state.total + '</b><small>ماتش</small></div>' +
           '<div class="kpi"><b>' + totalWins() + '</b><small>فوز</small></div>' +
@@ -2051,6 +2109,10 @@
   document.addEventListener('click', function (e) {
     var soon = e.target.closest('[data-soon]');
     if (soon) { toast(soon.getAttribute('data-soon')); return; }
+    var pn = e.target.closest('[data-pinnow]');
+    if (pn) { startPinSet(); return; }
+    var ps = e.target.closest('[data-pinsnooze]');
+    if (ps) { state.pinNudgeHidden = true; save(); render(currentTab); return; }
     var qp = e.target.closest('[data-quick]');
     if (qp) { openGame(quickPick()); return; }
     var play = e.target.closest('[data-play]');
