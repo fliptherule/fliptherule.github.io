@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.242000';
+  var BUILD = 'v2027.01.01.243000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -1081,14 +1081,33 @@
     save();
     try { paintHeader(); } catch (e) {}
   }
-  function sendMatch(item) {
+  function sendMatch(item, cb) {
     return withSession('/match', item).then(function (res) {
       var j = res && res.json;
-      if (j && j.ok && j.counted && j.me) { applyServerCard(j.me); try { showPinNudgeSheet(); } catch (e) {} return true; }
+      if (j && j.ok && j.counted && j.me) {
+        applyServerCard(j.me);
+        try { showPinNudgeSheet(); } catch (e) {}
+        if (cb) { try { cb(j); } catch (e) {} }
+        return true;
+      }
       /* الرد اللي مش محسوب (سريع زيادة / سقف يومي / مكرر) ما يمسحش تقدم الجهاز */
-      if (j && (j.capped || j.reason || j.dup)) return true;
+      if (j && (j.capped || j.reason || j.dup)) { if (cb) { try { cb(j); } catch (e) {} } return true; }
       return false;
     });
+  }
+  /* الأرقام اللي بتتعرض بعد اللعبة = أرقام السيرفر، مش تقدير الجهاز */
+  function rewardHTML(a) {
+    if (!a) return '';
+    return '<span class="rw c">★ +' + (Number(a.coins) || 0) + ' عملة</span>' +
+      '<span class="rw x">⚡ +' + (Number(a.xp) || 0) + ' XP</span>';
+  }
+  function notCountedText(j) {
+    if (!j) return 'المكافأة ما اتحسبتش المرة دي.';
+    if (j.dup) return 'النتيجة دي كانت محسوبة قبل كده — مفيش مكافأة زيادة.';
+    if (j.reason === 'too-fast') return 'اللعبة خلصت بسرعة زيادة، فالمكافأة ما اتحسبتش.';
+    if (j.reason === 'daily-cap') return 'وصلت حد المكافآت بتاع النهارده — تعالى بكره.';
+    if (j.capped) return 'وصلت حد المكافآت بتاع النهارده — تعالى بكره.';
+    return 'المكافأة ما اتحسبتش المرة دي.';
   }
   var curTicket = null;
   function ensureTicket(gid) {
@@ -1098,9 +1117,9 @@
       return null;
     });
   }
-  function postMatch(mid, gid, win, tid) {
+  function postMatch(mid, gid, win, tid, cb) {
     var item = { mid: mid, g: gid, win: !!win, tid: tid || '' };
-    sendMatch(item).then(function (ok) {
+    sendMatch(item, cb).then(function (ok) {
       if (!ok) { var q = matchQueue(); q.push(item); matchQueueSave(q); }
     });
   }
@@ -2041,18 +2060,28 @@
     var didWin = (opts.win === true) || (opts.win === undefined && isRecord);
     if (didWin) {
       state.wins[g.id] = (state.wins[g.id] || 0) + 1;
-      state.lvl = level() + 1;           // المستوى بيزيد بالكسب بس
+      state.lvl = 1 + Math.floor((state.xp || 0) / XP_PER_LEVEL);   // نفس معادلة السيرفر
     }
     state.matches.unshift({ id: state.player.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), g: g.id, s: score, w: didWin ? 1 : 0, t: Date.now() });
     state.matches = state.matches.slice(0, 20);
-    var coins = 5 + (isRecord ? 10 : 0);
-    var xp = didWin ? (25 + (isRecord ? 15 : 0)) : 0;
+    /* نفس أرقام السيرفر بالظبط (فردي: فوز ٥ عملات و١٥ XP / خسارة ٢ و٥) —
+       فاللي على الشاشة يطابق اللي في الحساب، وشغال أوفلاين كمان */
+    var coins = didWin ? 5 : 2;
+    var xp = didWin ? 15 : 5;
     state.coins += coins;
     state.xp += xp;
     save();
     var mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + g.id.slice(0, 4);
     ensureTicket(g.id).then(function (tid) {
-      if (tid) postMatch(mid, g.id, didWin, tid);
+      if (tid) {
+        postMatch(mid, g.id, didWin, tid, function (j) {
+          var box = document.getElementById('endRw');
+          if (!box) return;
+          if (j && j.counted && j.award) { box.innerHTML = rewardHTML(j.award); }
+          else { box.innerHTML = '<span class="rw c" style="opacity:.85">' + notCountedText(j) + '</span>'; }
+          try { paintHeader(); } catch (e) {}
+        });
+      }
     });
     publishCard();
     paintHeader();
@@ -2063,7 +2092,7 @@
       '<div class="lbl">' + (opts.label || 'نتيجتك') + '</div>' +
       '<div class="big">' + (opts.bigText || (fmt(score, g) + ((g.unit || 'نقطة') === 'نقطة' ? '<small>نقطة</small>' : ''))) + '</div>' +
       (isRecord ? '<div class="newrec">★ رقم قياسي جديد</div>' : '<div class="lbl" style="margin-top:8px">أفضل نتيجة: ' + fmt(bestOf(g.id), g) + '</div>') +
-      '<div class="rewards"><span class="rw c">★ +' + coins + ' عملة</span><span class="rw x">⚡ +' + xp + ' XP</span></div>' +
+      '<div class="rewards" id="endRw"><span class="rw c">★ +' + coins + ' عملة</span><span class="rw x">⚡ +' + xp + ' XP</span></div>' +
       (opts.note ? '<div class="note">' + opts.note + '</div>' : '') +
       (activeCh && activeCh.g === g.id ? chResultHTML(score) : '') +
       '<div class="acts">' +
