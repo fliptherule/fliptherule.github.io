@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.261000';
+const BUILD = '2027.01.01.262000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1143,7 +1143,7 @@ async function handle(path, body, req) {
     const rc0 = clean(body.code, 32).toUpperCase();
     const rec = clean(body.rec, 20).toUpperCase();
     const pin = String(body.pin || '');
-    if (!CODE_RE.test(rc0) || !rec || !/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-input' } };
+    if (!CODE_RE.test(rc0) || !rec || !/^\d{6,8}$/.test(pin)) return { status: 400, json: { error: 'bad-input' } };
     const rcIpKey = 'rcip:' + ip;
     if ((await rlPeek(rcIpKey, 3600000)) >= 20) return { status: 429, json: { error: 'locked' } };
     if (!(await rateDb('rec:' + rc0, 5, 3600000))) return { status: 429, json: { error: 'slow-down' } };
