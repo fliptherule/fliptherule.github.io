@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.263000';
+const BUILD = '2027.01.01.264000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1056,6 +1056,7 @@ async function handle(path, body, req) {
        سواء الكود موجود وعليه بيانات أو الكود مش موجود خالص */
     const NEED_PIN = { status: 200, json: { needPin: true } };
     const existingP = await getPlayer(code);
+    const isGuest = /^GUEST-/i.test(code);   /* للعلامة على الحساب بس — مش باب دخول */
     let testSignup = false;
     const inv0 = clean(body.invite, 24);
     /* الدعوة بتتفحص الأول وقبل أي بصمة عن الكود: ردها بيعتمد على الدعوة بس،
