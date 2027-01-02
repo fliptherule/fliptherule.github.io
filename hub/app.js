@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.237000';
+  var BUILD = 'v2027.01.01.238000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -929,6 +929,10 @@
         state.token = res.json.token; state.tokenFor = myCode(); save();
         if (res.json.me) applyServerCard(res.json.me);
         flushMatches();
+        /* حساب من غير رقم سري على جهاز جديد: بنسمح باللعب وبنطلب الحماية مرة واحدة */
+        if (res.json.needsPinSetup && !state.pinOn) {
+          try { toast('فعّل الحماية برقم سري عشان حسابك يبقى محمي'); } catch (e) {}
+        }
         return true;
       }
       if (res && res.json && res.json.error) lastSessionError = String(res.json.error);
@@ -997,8 +1001,10 @@
   }
   function sendMatch(item) {
     return withSession('/match', item).then(function (res) {
-      if (res && res.json && res.json.me) { applyServerCard(res.json.me); return true; }
-      if (res && res.json && res.json.capped) return true;
+      var j = res && res.json;
+      if (j && j.ok && j.counted && j.me) { applyServerCard(j.me); return true; }
+      /* الرد اللي مش محسوب (سريع زيادة / سقف يومي / مكرر) ما يمسحش تقدم الجهاز */
+      if (j && (j.capped || j.reason || j.dup)) return true;
       return false;
     });
   }
