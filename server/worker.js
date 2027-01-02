@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.260000';
+const BUILD = '2027.01.01.261000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -212,6 +212,20 @@ function ensureRateSchema() {
 }
 
 /* حد الطلبات في D1: زيادة ذرّية واحدة لكل طلب (INSERT ... ON CONFLICT ... RETURNING) */
+/* قراءة العدّاد من غير ما نزوّده — عشان القفل يتحسب على المحاولات الغلط بس */
+async function rlPeek(key, windowMs) {
+  try {
+    await ensureRateSchema();
+    const rows = await q('SELECT n, ts FROM rl WHERE k=?', [key]);
+    if (!rows.length) return 0;
+    const r = rows[0];
+    if (Number(r.ts) <= Date.now() - windowMs) return 0;
+    return Number(r.n) || 0;
+  } catch (e) { return 0; }
+}
+async function rlReset(key) {
+  try { await ensureRateSchema(); await q('DELETE FROM rl WHERE k=?', [key]); } catch (e) {}
+}
 async function rateDb(key, limit, windowMs) {
   const now = Date.now();
   try {
@@ -1088,20 +1102,30 @@ async function handle(path, body, req) {
     const pc = clean(body.code, 32).toUpperCase();
     const pin = String(body.pin || '');
     if (!CODE_RE.test(pc) || !pin) return { status: 400, json: { error: 'bad-input' } };
+    /* القفل بيتحسب على المحاولات الغلط بس: ١٥ غلط في الساعة على الحساب،
+       و٣٠ غلط في ١٠ دقايق على نفس الـIP (عشان حد يلف على حسابات كتير من مكان واحد) */
+    const ipKey = 'pinip:' + ip;
+    if ((await rlPeek('pinlock:' + pc, 3600000)) >= 15) return { status: 429, json: { error: 'locked' } };
+    if ((await rlPeek(ipKey, 600000)) >= 30) return { status: 429, json: { error: 'locked' } };
     if (!(await rateDb('pin:' + pc, 5, 60000))) return { status: 429, json: { error: 'slow-down' } };
-    if (!(await rateDb('pinlock:' + pc, 15, 3600000))) return { status: 429, json: { error: 'locked' } };
     const pp = await getPlayer(pc);
     if (!pp || !pp.pin) {
       /* نفس شغل الهاش على salt وهمي عشان التوقيت ما يفرّقش بين كود موجود ومش موجود */
       await hashPin(pin, DUMMY_SALT, 50000, pc);
+      await rateDb('pinlock:' + pc, 15, 3600000);
+      await rateDb(ipKey, 30, 600000);
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
     }
     const good = await verifyPinRec(pp.pin, pin, pc);
     if (!good) {
+      await rateDb('pinlock:' + pc, 15, 3600000);
+      await rateDb(ipKey, 30, 600000);
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-pin' } };
     }
+    /* الرقم الصح بيفتح القفل القديم — عشان اللاعب اللي دخل صح ما يتقفلش عليه */
+    await rlReset('pinlock:' + pc);
     const up = await upgradePin(pp.pin, pin, pc);
     if (up) { pp.pin = up; try { await putPlayer(pp); } catch (e) {} }
     const dv = clean(body.dev, 80);
@@ -1120,11 +1144,14 @@ async function handle(path, body, req) {
     const rec = clean(body.rec, 20).toUpperCase();
     const pin = String(body.pin || '');
     if (!CODE_RE.test(rc0) || !rec || !/^\d{4,6}$/.test(pin)) return { status: 400, json: { error: 'bad-input' } };
+    const rcIpKey = 'rcip:' + ip;
+    if ((await rlPeek(rcIpKey, 3600000)) >= 20) return { status: 429, json: { error: 'locked' } };
     if (!(await rateDb('rec:' + rc0, 5, 3600000))) return { status: 429, json: { error: 'slow-down' } };
     const rp = await getPlayer(rc0);
-    if (!rp || !rp.rec) return { status: 403, json: { error: 'bad-recovery' } };
+    if (!rp || !rp.rec) { await rateDb(rcIpKey, 20, 3600000); return { status: 403, json: { error: 'bad-recovery' } }; }
     const goodRec = await verifyPinRec(rp.rec, rec, rc0);
     if (!goodRec) {
+      await rateDb(rcIpKey, 20, 3600000);
       await new Promise(function (r) { setTimeout(r, 400); });
       return { status: 403, json: { error: 'bad-recovery' } };
     }
