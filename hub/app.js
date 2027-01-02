@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.244000';
+  var BUILD = 'v2027.01.01.245000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -1002,7 +1002,9 @@
                 if (r2.json.me) applyServerCard(r2.json.me);
                 done(true); resolve(true);
               } else {
-                done(false, r2 && r2.json && r2.json.error === 'slow-down' ? 'محاولات كتير — استنى دقيقة' : 'الرقم غلط — جرب تاني');
+                var e2 = r2 && r2.json && r2.json.error;
+                done(false, e2 === 'locked' ? 'قفلنا المحاولات على الحساب ده مؤقتًا — استنى ساعة أو ادخل بكود الاسترجاع'
+                  : (e2 === 'slow-down' ? 'محاولات كتير — استنى دقيقة' : 'الرقم غلط — جرب تاني'));
               }
             }).catch(function () { done(false, 'مش قادر أوصل للسيرفر'); });
           });
