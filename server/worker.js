@@ -50,7 +50,7 @@ async function roomReq(ns, path, method, body) {
 }
 const ROOM_CODE = /^[A-Z0-9]{4,12}$/;
 const TOKEN_TTL = 7 * 24 * 3600 * 1000;
-const BUILD = '2027.01.01.257000';
+const BUILD = '2027.01.01.258000';
 const DUMMY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 
 if (!MANTLE_KEY || !SERVER_SECRET) {
@@ -1026,9 +1026,9 @@ async function handle(path, body, req) {
       if (devCount > 0 && !knownDev) {
         let hasData = false;
         try {
+          /* التذاكر مش «تقدّم» — بتتصدر مع بداية أي لعبة. المعيار هو المكافآت الفعلية بس. */
           const mc = await q('SELECT COUNT(*) AS n FROM matches WHERE code=?', [code]);
-          const tc = await q('SELECT COUNT(*) AS n FROM tickets WHERE code=?', [code]);
-          hasData = (Number(mc && mc[0] && mc[0].n) || 0) > 0 || (Number(tc && tc[0] && tc[0].n) || 0) > 0;
+          hasData = (Number(mc && mc[0] && mc[0].n) || 0) > 0;
         } catch (e) { hasData = true; }
         if (!hasData) {
           hasData = (Number(p.pts) || 0) > 0 || (Number(p.wins) || 0) > 0 || (Number(p.xp) || 0) > 0 || (Number(p.coins) || 0) > 0;
