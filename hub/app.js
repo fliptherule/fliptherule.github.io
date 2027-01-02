@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.245000';
+  var BUILD = 'v2027.01.01.246000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -944,11 +944,11 @@
     var ov = document.createElement('div');
     ov.setAttribute('style', 'position:fixed;inset:0;z-index:9999;background:rgba(12,6,28,.92);display:flex;align-items:center;justify-content:center;padding:20px');
     var title = mode === 'set' ? 'اختار رقم سري' : 'الحساب ده محمي برقم سري';
-    var lbl = mode === 'set' ? '٤ أرقام على الأقل — هتحتاجه على أي جهاز جديد' : 'اكتب الرقم السري عشان تدخل';
+    var lbl = mode === 'set' ? '٦ أرقام على الأقل — هتحتاجه على أي جهاز جديد' : 'اكتب الرقم السري عشان تدخل';
     ov.innerHTML = '<div style="background:#241a44;border-radius:18px;padding:22px;max-width:340px;width:100%;text-align:center;color:#fff;font-family:inherit">' +
       '<div style="font-size:18px;font-weight:700;margin-bottom:6px">' + title + '</div>' +
       '<div style="font-size:13px;opacity:.75;margin-bottom:14px">' + lbl + '</div>' +
-      '<input id="pinIn" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:20px;text-align:center;letter-spacing:6px" />' +
+      '<input id="pinIn" inputmode="numeric" maxlength="8" autocomplete="off" style="width:100%;padding:12px;border-radius:12px;border:1px solid #4b3a7a;background:#1a1330;color:#fff;font-size:20px;text-align:center;letter-spacing:6px" />' +
       '<div id="pinErr" style="color:#ff8a8a;font-size:12.5px;margin-top:8px;display:none"></div>' +
       '<button id="pinGo" style="margin-top:14px;width:100%;padding:13px;border-radius:12px;border:0;background:#7B3FF2;color:#fff;font-size:15px;font-weight:700">' + (mode === 'set' ? 'احفظ' : 'دخول') + '</button>' +
       (mode === 'pin' ? '<button id="pinCancel" style="margin-top:8px;width:100%;padding:10px;border-radius:12px;border:0;background:transparent;color:#b9a9e6;font-size:13px">رجوع</button>' : '') +
@@ -959,7 +959,10 @@
     function fail(msg) { err.textContent = msg; err.style.display = 'block'; }
     function go() {
       var v = (inp.value || '').trim();
-      if (!/^\d{4,6}$/.test(v)) { fail('الرقم لازم يكون من ٤ لـ٦ أرقام'); return; }
+      if (mode === 'set' ? !/^\d{6,8}$/.test(v) : !/^\d{4,8}$/.test(v)) {
+        fail(mode === 'set' ? 'الرقم لازم يكون من ٦ لـ٨ أرقام' : 'الرقم من ٤ لـ٨ أرقام');
+        return;
+      }
       var btn = ov.querySelector('#pinGo'); btn.disabled = true;
       onSubmit(v, function (ok, msg) {
         btn.disabled = false;
@@ -1815,7 +1818,7 @@
             });
             ov2.querySelector('#recOk').addEventListener('click', function () { ov2.remove(); render('profile'); });
           } else {
-            done(false, (res && res.json && res.json.error === 'bad-pin-format') ? 'الرقم لازم يكون من ٤ لـ٦ أرقام' : 'مش قادر دلوقتي — جرب تاني');
+            done(false, (res && res.json && res.json.error === 'bad-pin-format') ? 'الرقم لازم يكون من ٦ لـ٨ أرقام' : 'مش قادر دلوقتي — جرب تاني');
           }
         }).catch(function () { done(false, 'مش قادر أوصل للسيرفر'); });
       });
