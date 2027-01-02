@@ -8,7 +8,7 @@
   var LB_KEY = 'playbox.lb.v1';
   var LB_URL = 'https://mantledb.sh/v2/ftr-board-d0lavz35/board';
   var XP_PER_LEVEL = 100;
-  var BUILD = 'v2027.01.01.243000';
+  var BUILD = 'v2027.01.01.244000';
   var BUILT_AT = '2027-01-01 14:40';
 
   var CUBE_ART =
@@ -92,7 +92,12 @@
   function srvOk() { return !!(state.srv && typeof state.srv.m === 'number'); }
   function cntMatches() { return srvOk() ? state.srv.m : state.total; }
   function cntWins() { return srvOk() && typeof state.srv.wins === 'number' ? state.srv.wins : totalWins(); }
-  function cntGames() { return srvOk() && typeof state.srv.gm === 'number' ? state.srv.gm : Object.keys(state.bests).length; }
+  function cntGames() {
+    /* السيرفر بيعدّ الألعاب من الماتشات الجديدة بس — لو عنده ماتشات قديمة من غير نوع لعبة،
+       بنعرض عدد الجهاز بدل ما نطلع صفر غلط */
+    if (srvOk() && typeof state.srv.gm === 'number' && state.srv.gm > 0) return state.srv.gm;
+    return Object.keys(state.bests).length;
+  }
   function relTime(ts) {
     var d = Math.floor((Date.now() - ts) / 1000);
     function ar(n, one, two, few, many) {
